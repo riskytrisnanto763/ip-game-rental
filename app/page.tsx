@@ -16,7 +16,6 @@ import {
   ArrowUpCircle,
 } from 'lucide-react';
 
-// Tipe Data
 interface UnitPS {
   id: number;
   nama_unit: string;
@@ -48,7 +47,7 @@ export default function RentalPSApp() {
   const [units, setUnits] = useState<UnitPS[]>([]);
   const [produk, setProduk] = useState<ProdukStok[]>([]);
   const [transaksi, setTransaksi] = useState<Transaksi[]>([]);
-  const [now, setNow] = useState<Date>(new Date());
+  const [now, setNow] = useState<Date | null>(null);
   const [loading, setLoading] = useState(true);
 
   // State Pilihan Durasi Paket per Unit
@@ -61,34 +60,72 @@ export default function RentalPSApp() {
   const [ketPengeluaran, setKetPengeluaran] = useState('');
   const [nomPengeluaran, setNomPengeluaran] = useState('');
 
-  // State Filter Laporan Bulanan
-  const [filterBulan, setFilterBulan] = useState<string>(
-    new Date().toISOString().slice(0, 7) // Format YYYY-MM
-  );
+  // State Filter Laporan Bulanan (kosong = tampilkan bulan terbaru / semua)
+  const [filterBulan, setFilterBulan] = useState<string>('');
 
-  // Timer real-time setiap 1 detik
+  // Timer real-time setiap 1 detik (aman dari linter React 19 & prerender Next.js 16)
   useEffect(() => {
-    const interval = setInterval(() => setNow(new Date()), 1000);
-    return () => clearInterval(interval);
+    const initTimer = setTimeout(() => {
+      const current = new Date();
+      setNow(current);
+      setFilterBulan((prev) => prev || current.toISOString().slice(0, 7));
+    }, 0);
+
+    const interval = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(interval);
+    };
   }, []);
 
-  // Ambil semua data dari Supabase
+  // Ambil semua data dari Supabase (dipanggil saat tombol Refresh diklik atau setelah transaksi)
   const fetchAllData = async () => {
     setLoading(true);
-    const [resUnits, resProduk, resTransaksi] = await Promise.all([
+    try {
+      const [resUnits, resProduk, resTransaksi] = await Promise.all([
+        supabase.from('units_ps').select('*').order('id', { ascending: true }),
+        supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
+        supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
+      ]);
+
+      if (resUnits.data) setUnits(resUnits.data);
+      if (resProduk.data) setProduk(resProduk.data);
+      if (resTransaksi.data) setTransaksi(resTransaksi.data);
+    } catch (err) {
+      console.error('Gagal mengambil data dari Supabase:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Pemuatan data awal saat halaman pertama kali dibuka (aman dari linter React 19)
+  useEffect(() => {
+    let isMounted = true;
+
+    Promise.all([
       supabase.from('units_ps').select('*').order('id', { ascending: true }),
       supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
       supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
-    ]);
+    ])
+      .then(([resUnits, resProduk, resTransaksi]) => {
+        if (!isMounted) return;
+        if (resUnits.data) setUnits(resUnits.data);
+        if (resProduk.data) setProduk(resProduk.data);
+        if (resTransaksi.data) setTransaksi(resTransaksi.data);
+      })
+      .catch((err) => {
+        console.error('Gagal mengambil data awal dari Supabase:', err);
+      })
+      .finally(() => {
+        if (isMounted) setLoading(false);
+      });
 
-    if (resUnits.data) setUnits(resUnits.data);
-    if (resProduk.data) setProduk(resProduk.data);
-    if (resTransaksi.data) setTransaksi(resTransaksi.data);
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    fetchAllData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Format Rupiah
@@ -101,7 +138,7 @@ export default function RentalPSApp() {
 
   // --- LOGIKA MODUL 1: KASIR RENTAL PS ---
   const handleMulaiMain = async (unit: UnitPS) => {
-    const durasi = selectedPaket[unit.id] || 0; // 0 = Open Billing
+    const durasi = selectedPaket[unit.id] || 0;
     const { error } = await supabase
       .from('units_ps')
       .update({
@@ -115,7 +152,7 @@ export default function RentalPSApp() {
   };
 
   const hitungBiayaBerjalan = (unit: UnitPS) => {
-    if (!unit.waktu_mulai) return { durasiTeks: '00:00:00', estimasiBiaya: 0 };
+    if (!unit.waktu_mulai || !now) return { durasiTeks: '00:00:00', estimasiBiaya: 0 };
     const start = new Date(unit.waktu_mulai).getTime();
     const diffMs = Math.max(0, now.getTime() - start);
     const totalDetik = Math.floor(diffMs / 1000);
@@ -132,10 +169,8 @@ export default function RentalPSApp() {
     if (unit.durasi_paket_jam > 0) {
       estimasiBiaya = unit.durasi_paket_jam * unit.tarif_per_jam;
     } else {
-      // Open billing: hitung per menit berjalan, minimal 15 menit pertama
       const menitBerjalan = Math.max(15, Math.ceil(totalDetik / 60));
       estimasiBiaya = Math.round((menitBerjalan / 60) * unit.tarif_per_jam);
-      // Pembulatan ke ratusan terdekat
       estimasiBiaya = Math.ceil(estimasiBiaya / 500) * 500;
     }
 
@@ -149,7 +184,6 @@ export default function RentalPSApp() {
     );
     if (!konfirmasi) return;
 
-    // 1. Catat pemasukan ke tabel transaksi
     await supabase.from('transaksi_keuangan').insert({
       jenis: 'pemasukan_ps',
       keterangan: `Sewa ${unit.nama_unit} (${unit.tipe_konsol}) - ${
@@ -158,7 +192,6 @@ export default function RentalPSApp() {
       nominal: estimasiBiaya,
     });
 
-    // 2. Reset status unit PS menjadi kosong
     await supabase
       .from('units_ps')
       .update({
@@ -232,7 +265,9 @@ export default function RentalPSApp() {
   };
 
   // --- LOGIKA MODUL 3: LAPORAN BULANAN ---
-  const transaksiBulanIni = transaksi.filter((t) => t.tanggal.startsWith(filterBulan));
+  const transaksiBulanIni = filterBulan
+    ? transaksi.filter((t) => t.tanggal.startsWith(filterBulan))
+    : transaksi;
 
   const totalPemasukanPS = transaksiBulanIni
     .filter((t) => t.jenis === 'pemasukan_ps')
@@ -258,7 +293,7 @@ export default function RentalPSApp() {
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Laporan_Rental_PS_${filterBulan}.csv`);
+    link.setAttribute('download', `Laporan_Rental_PS_${filterBulan || 'Semua'}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -430,7 +465,6 @@ export default function RentalPSApp() {
         {/* ================= TAB 2: BARANG, STOK & PENGELUARAN ================= */}
         {activeTab === 'barang' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Kolom Kiri & Tengah: Daftar Produk & Kasir F&B */}
             <div className="lg:col-span-2 space-y-6">
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
                 <h2 className="text-lg font-bold mb-4">Kasir Makanan, Minuman & Stok</h2>
@@ -488,7 +522,6 @@ export default function RentalPSApp() {
                 </div>
               </div>
 
-              {/* Form Tambah Item Barang Baru */}
               <form
                 onSubmit={handleTambahProdukBaru}
                 className="bg-slate-900 border border-slate-800 rounded-2xl p-5"
@@ -529,7 +562,6 @@ export default function RentalPSApp() {
               </form>
             </div>
 
-            {/* Kolom Kanan: Catat Pengeluaran Operasional */}
             <div>
               <form
                 onSubmit={handleCatatPengeluaran}
@@ -602,7 +634,6 @@ export default function RentalPSApp() {
               </div>
             </div>
 
-            {/* Kartu Ringkasan Keuangan */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
                 <p className="text-xs text-slate-400">Pemasukan Sewa PS</p>
@@ -628,7 +659,6 @@ export default function RentalPSApp() {
               </div>
             </div>
 
-            {/* Tabel Riwayat Transaksi */}
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
               <h3 className="font-bold mb-4">
                 Rincian Transaksi ({transaksiBulanIni.length} Transaksi)
