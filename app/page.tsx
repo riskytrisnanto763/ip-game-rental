@@ -6,6 +6,9 @@ import {
   Gamepad2,
   ShoppingBag,
   BarChart3,
+  Settings,
+  Lock,
+  LogOut,
   Play,
   Square,
   Plus,
@@ -14,7 +17,12 @@ import {
   RefreshCw,
   ArrowDownCircle,
   ArrowUpCircle,
+  Trash2,
 } from 'lucide-react';
+
+// PENGATURAN PIN AKSES (Ubah sesuai kesepakatan dengan Owner sebelum deploy)
+const PIN_KASIR = '1111';
+const PIN_OWNER = '9999';
 
 interface UnitPS {
   id: number;
@@ -43,7 +51,13 @@ interface Transaksi {
 }
 
 export default function RentalPSApp() {
-  const [activeTab, setActiveTab] = useState<'kasir' | 'barang' | 'laporan'>('kasir');
+  // State Autentikasi Role & PIN
+  const [role, setRole] = useState<'guest' | 'kasir' | 'owner'>('guest');
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  // State Navigasi & Data Utama
+  const [activeTab, setActiveTab] = useState<'kasir' | 'barang' | 'laporan' | 'pengaturan'>('kasir');
   const [units, setUnits] = useState<UnitPS[]>([]);
   const [produk, setProduk] = useState<ProdukStok[]>([]);
   const [transaksi, setTransaksi] = useState<Transaksi[]>([]);
@@ -60,12 +74,24 @@ export default function RentalPSApp() {
   const [ketPengeluaran, setKetPengeluaran] = useState('');
   const [nomPengeluaran, setNomPengeluaran] = useState('');
 
-  // State Filter Laporan Bulanan (kosong = tampilkan bulan terbaru / semua)
+  // State Form Tambah & Edit Unit PS (Khusus Owner)
+  const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
+  const [namaUnitBaru, setNamaUnitBaru] = useState('');
+  const [tipeKonsolBaru, setTipeKonsolBaru] = useState('PS5');
+  const [tarifUnitBaru, setTarifUnitBaru] = useState('');
+
+  // State Filter Laporan Bulanan
   const [filterBulan, setFilterBulan] = useState<string>('');
 
-  // Timer real-time setiap 1 detik (aman dari linter React 19 & prerender Next.js 16)
+  // Pemulihan sesi login & timer real-time setiap 1 detik
   useEffect(() => {
     const initTimer = setTimeout(() => {
+      const savedRole = sessionStorage.getItem('ps_ops_role') as 'kasir' | 'owner' | null;
+      if (savedRole === 'kasir' || savedRole === 'owner') {
+        setRole(savedRole);
+        setActiveTab(savedRole === 'owner' ? 'laporan' : 'kasir');
+      }
+
       const current = new Date();
       setNow(current);
       setFilterBulan((prev) => prev || current.toISOString().slice(0, 7));
@@ -81,7 +107,7 @@ export default function RentalPSApp() {
     };
   }, []);
 
-  // Ambil semua data dari Supabase (dipanggil saat tombol Refresh diklik atau setelah transaksi)
+  // Ambil semua data dari Supabase (Manual Refresh & Post-Transaksi)
   const fetchAllData = async () => {
     setLoading(true);
     try {
@@ -101,7 +127,7 @@ export default function RentalPSApp() {
     }
   };
 
-  // Pemuatan data awal saat halaman pertama kali dibuka (aman dari linter React 19)
+  // Pemuatan data awal saat aplikasi dibuka
   useEffect(() => {
     let isMounted = true;
 
@@ -117,7 +143,7 @@ export default function RentalPSApp() {
         if (resTransaksi.data) setTransaksi(resTransaksi.data);
       })
       .catch((err) => {
-        console.error('Gagal mengambil data awal dari Supabase:', err);
+        console.error('Gagal mengambil data awal:', err);
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -127,6 +153,32 @@ export default function RentalPSApp() {
       isMounted = false;
     };
   }, []);
+
+  // Handler Login & Logout PIN
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput === PIN_KASIR) {
+      setRole('kasir');
+      sessionStorage.setItem('ps_ops_role', 'kasir');
+      setActiveTab('kasir');
+      setPinError('');
+      setPinInput('');
+    } else if (pinInput === PIN_OWNER) {
+      setRole('owner');
+      sessionStorage.setItem('ps_ops_role', 'owner');
+      setActiveTab('laporan');
+      setPinError('');
+      setPinInput('');
+    } else {
+      setPinError('PIN salah! Gunakan PIN Kasir atau PIN Owner.');
+    }
+  };
+
+  const handleLogout = () => {
+    setRole('guest');
+    sessionStorage.removeItem('ps_ops_role');
+    setPinInput('');
+  };
 
   // Format Rupiah
   const formatRp = (angka: number) =>
@@ -299,9 +351,108 @@ export default function RentalPSApp() {
     document.body.removeChild(link);
   };
 
+  // --- LOGIKA MODUL 4: TAMBAH & EDIT UNIT PS (KHUSUS OWNER) ---
+  const handleSimpanUnitPS = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!namaUnitBaru || !tarifUnitBaru) return;
+
+    if (editingUnitId) {
+      await supabase
+        .from('units_ps')
+        .update({
+          nama_unit: namaUnitBaru,
+          tipe_konsol: tipeKonsolBaru,
+          tarif_per_jam: parseInt(tarifUnitBaru),
+        })
+        .eq('id', editingUnitId);
+    } else {
+      await supabase.from('units_ps').insert({
+        nama_unit: namaUnitBaru,
+        tipe_konsol: tipeKonsolBaru,
+        tarif_per_jam: parseInt(tarifUnitBaru),
+        status: 'kosong',
+      });
+    }
+
+    setEditingUnitId(null);
+    setNamaUnitBaru('');
+    setTipeKonsolBaru('PS5');
+    setTarifUnitBaru('');
+    fetchAllData();
+  };
+
+  const handleMulaiEditUnit = (unit: UnitPS) => {
+    setEditingUnitId(unit.id);
+    setNamaUnitBaru(unit.nama_unit);
+    setTipeKonsolBaru(unit.tipe_konsol);
+    setTarifUnitBaru(String(unit.tarif_per_jam));
+  };
+
+  const handleBatalEditUnit = () => {
+    setEditingUnitId(null);
+    setNamaUnitBaru('');
+    setTipeKonsolBaru('PS5');
+    setTarifUnitBaru('');
+  };
+
+  const handleHapusUnitPS = async (unit: UnitPS) => {
+    if (unit.status === 'main') {
+      alert('Tidak dapat menghapus unit yang sedang digunakan bermain!');
+      return;
+    }
+    if (!window.confirm(`Yakin ingin menghapus ${unit.nama_unit}?`)) return;
+
+    await supabase.from('units_ps').delete().eq('id', unit.id);
+    if (editingUnitId === unit.id) handleBatalEditUnit();
+    fetchAllData();
+  };
+
+  // ================= TAMPILAN LAYAR KUNCI PIN =================
+  if (role === 'guest') {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
+        <div className="max-w-sm w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+          <div className="flex flex-col items-center text-center mb-6">
+            <div className="bg-indigo-600/20 text-indigo-400 p-3 rounded-2xl mb-3">
+              <Lock className="w-8 h-8" />
+            </div>
+            <h1 className="text-xl font-bold">IP Game Rental Ops</h1>
+            <p className="text-xs text-slate-400 mt-1">
+              Masukkan PIN Kasir atau PIN Owner untuk melanjutkan
+            </p>
+          </div>
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="Masukkan PIN..."
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                className="w-full text-center tracking-widest text-xl font-bold bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-4 py-3 outline-none"
+                autoFocus
+                required
+              />
+              {pinError && <p className="text-xs text-rose-400 text-center mt-2">{pinError}</p>}
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl transition"
+            >
+              Masuk Sistem
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  // ================= TAMPILAN DASHBOARD UTAMA =================
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
-      {/* Header Aplikasi */}
       <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-10">
         <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -309,16 +460,27 @@ export default function RentalPSApp() {
               <Gamepad2 className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h1 className="font-bold text-lg leading-tight">PS Arena Ops</h1>
-              <p className="text-xs text-slate-400">Sistem Kasir, Inventaris & Pantauan Owner</p>
+              <div className="flex items-center gap-2">
+                <h1 className="font-bold text-lg leading-tight">IP Game Rental</h1>
+                <span
+                  className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                    role === 'owner'
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-emerald-500/20 text-emerald-400'
+                  }`}
+                >
+                  {role}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">Sistem Operasional & Monitoring</p>
             </div>
           </div>
 
-          {/* Navigasi Tab */}
-          <nav className="flex bg-slate-800 p-1 rounded-xl gap-1">
+          {/* Navigasi Tab sesuai Hak Akses */}
+          <nav className="flex flex-wrap bg-slate-800 p-1 rounded-xl gap-1">
             <button
               onClick={() => setActiveTab('kasir')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition ${
                 activeTab === 'kasir'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-400 hover:text-white'
@@ -328,7 +490,7 @@ export default function RentalPSApp() {
             </button>
             <button
               onClick={() => setActiveTab('barang')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
+              className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition ${
                 activeTab === 'barang'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-400 hover:text-white'
@@ -336,25 +498,49 @@ export default function RentalPSApp() {
             >
               <ShoppingBag className="w-4 h-4" /> Barang & Kas
             </button>
-            <button
-              onClick={() => setActiveTab('laporan')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                activeTab === 'laporan'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" /> Laporan Owner
-            </button>
+
+            {role === 'owner' && (
+              <>
+                <button
+                  onClick={() => setActiveTab('laporan')}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition ${
+                    activeTab === 'laporan'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <BarChart3 className="w-4 h-4" /> Laporan
+                </button>
+                <button
+                  onClick={() => setActiveTab('pengaturan')}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition ${
+                    activeTab === 'pengaturan'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Settings className="w-4 h-4" /> Unit & Tarif
+                </button>
+              </>
+            )}
           </nav>
 
-          <button
-            onClick={fetchAllData}
-            className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
-            title="Segarkan Data"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={fetchAllData}
+              className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
+              title="Segarkan Data"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-rose-950 hover:text-rose-400 rounded-lg text-xs font-medium text-slate-300 transition"
+              title="Keluar / Kunci Layar"
+            >
+              <LogOut className="w-4 h-4" /> Keluar
+            </button>
+          </div>
         </div>
       </header>
 
@@ -607,8 +793,8 @@ export default function RentalPSApp() {
           </div>
         )}
 
-        {/* ================= TAB 3: LAPORAN BULANAN (OWNER) ================= */}
-        {activeTab === 'laporan' && (
+        {/* ================= TAB 3: LAPORAN BULANAN (KHUSUS OWNER) ================= */}
+        {activeTab === 'laporan' && role === 'owner' && (
           <div className="space-y-6">
             <div className="flex flex-wrap justify-between items-center gap-4">
               <div>
@@ -728,6 +914,129 @@ export default function RentalPSApp() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= TAB 4: PENGATURAN UNIT PS & TARIF (KHUSUS OWNER) ================= */}
+        {activeTab === 'pengaturan' && role === 'owner' && (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+              <h2 className="text-lg font-bold mb-4">Daftar Unit PlayStation & Tarif</h2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-800 text-slate-400">
+                    <tr>
+                      <th className="pb-3">Nama Unit</th>
+                      <th className="pb-3">Konsol</th>
+                      <th className="pb-3">Tarif / Jam</th>
+                      <th className="pb-3 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800">
+                    {units.map((unit) => (
+                      <tr
+                        key={unit.id}
+                        className={editingUnitId === unit.id ? 'bg-indigo-950/30' : ''}
+                      >
+                        <td className="py-3 font-medium">{unit.nama_unit}</td>
+                        <td className="py-3 text-indigo-400">{unit.tipe_konsol}</td>
+                        <td className="py-3 font-semibold">{formatRp(unit.tarif_per_jam)}</td>
+                        <td className="py-3 text-right space-x-2">
+                          <button
+                            onClick={() => handleMulaiEditUnit(unit)}
+                            className="px-3 py-1 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 rounded-lg text-xs font-medium transition"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleHapusUnitPS(unit)}
+                            className="p-1.5 bg-rose-950/60 hover:bg-rose-900 text-rose-400 rounded-lg inline-flex items-center transition"
+                            title="Hapus Unit"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <form
+                onSubmit={handleSimpanUnitPS}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold">
+                    {editingUnitId ? 'Edit Unit TV' : 'Tambah Unit TV Baru'}
+                  </h2>
+                  {editingUnitId && (
+                    <span className="text-xs px-2 py-0.5 rounded bg-amber-500/20 text-amber-400">
+                      Mode Edit
+                    </span>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Nama Unit / Nomor TV</label>
+                  <input
+                    type="text"
+                    placeholder="Contoh: TV 5 atau VIP 1"
+                    value={namaUnitBaru}
+                    onChange={(e) => setNamaUnitBaru(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Tipe Konsol</label>
+                  <select
+                    value={tipeKonsolBaru}
+                    onChange={(e) => setTipeKonsolBaru(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
+                  >
+                    <option value="PS3">PS3</option>
+                    <option value="PS4 Slim">PS4 Slim</option>
+                    <option value="PS4 Pro">PS4 Pro</option>
+                    <option value="PS5">PS5</option>
+                    <option value="PS5 Digital">PS5 Digital</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Tarif Sewa per Jam (Rp)</label>
+                  <input
+                    type="number"
+                    placeholder="Contoh: 15000"
+                    value={tarifUnitBaru}
+                    onChange={(e) => setTarifUnitBaru(e.target.value)}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
+                    required
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm transition"
+                  >
+                    {editingUnitId ? 'Simpan Perubahan' : 'Tambah Unit'}
+                  </button>
+                  {editingUnitId && (
+                    <button
+                      type="button"
+                      onClick={handleBatalEditUnit}
+                      className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-sm transition"
+                    >
+                      Batal
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
           </div>
         )}
