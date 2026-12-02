@@ -16,6 +16,9 @@ import {
   Trash2,
   Calendar,
   X,
+  ClipboardCheck,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 
 interface UnitPS {
@@ -49,6 +52,19 @@ interface Pengguna {
   pin_akses: string;
 }
 
+interface PengajuanBelanja {
+  id: number;
+  produk_id: number | null;
+  nama_barang: string;
+  kategori: string;
+  jumlah_diminta: number;
+  estimasi_biaya: number;
+  catatan: string | null;
+  diajukan_oleh: string;
+  status: 'menunggu' | 'disetujui' | 'ditolak';
+  tanggal_pengajuan: string;
+}
+
 const formatRp = (angka: number) =>
   new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -57,13 +73,16 @@ const formatRp = (angka: number) =>
   }).format(angka);
 
 export default function OwnerPage() {
-  const [activeTab, setActiveTab] = useState<'keuangan' | 'units' | 'produk' | 'pengguna'>('keuangan');
+  const [activeTab, setActiveTab] = useState<
+    'keuangan' | 'pengajuan' | 'units' | 'produk' | 'pengguna'
+  >('keuangan');
   const [loading, setLoading] = useState(true);
 
   const [units, setUnits] = useState<UnitPS[]>([]);
   const [produk, setProduk] = useState<ProdukStok[]>([]);
   const [transaksi, setTransaksi] = useState<TransaksiKeuangan[]>([]);
   const [penggunaList, setPenggunaList] = useState<Pengguna[]>([]);
+  const [pengajuanList, setPengajuanList] = useState<PengajuanBelanja[]>([]);
 
   const [selectedMonth, setSelectedMonth] = useState<string>('');
 
@@ -86,7 +105,6 @@ export default function OwnerPage() {
   const [peranUser, setPeranUser] = useState<'kasir' | 'owner'>('kasir');
   const [pinUser, setPinUser] = useState('');
 
-  // Inisialisasi bulan berjalan (aman dari Next.js 16 prerender & React Compiler)
   useEffect(() => {
     const timer = setTimeout(() => {
       const d = new Date();
@@ -95,7 +113,6 @@ export default function OwnerPage() {
     return () => clearTimeout(timer);
   }, []);
 
-  // Proteksi Role Owner
   useEffect(() => {
     const role = (
       localStorage.getItem('ipgame_role') ||
@@ -109,17 +126,22 @@ export default function OwnerPage() {
   }, []);
 
   const refreshAllData = useCallback(async () => {
-    const [resUnits, resProduk, resTrx, resUsers] = await Promise.all([
+    const [resUnits, resProduk, resTrx, resUsers, resPengajuan] = await Promise.all([
       supabase.from('units_ps').select('*').order('id', { ascending: true }),
       supabase.from('produk_stok').select('*').order('id', { ascending: true }),
       supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
       supabase.from('pengguna').select('*').order('id', { ascending: true }),
+      supabase
+        .from('pengajuan_belanja')
+        .select('*')
+        .order('tanggal_pengajuan', { ascending: false }),
     ]);
 
     if (resUnits.data) setUnits(resUnits.data);
     if (resProduk.data) setProduk(resProduk.data);
     if (resTrx.data) setTransaksi(resTrx.data);
     if (resUsers.data) setPenggunaList(resUsers.data);
+    if (resPengajuan.data) setPengajuanList(resPengajuan.data);
     setLoading(false);
   }, []);
 
@@ -130,12 +152,17 @@ export default function OwnerPage() {
       supabase.from('produk_stok').select('*').order('id', { ascending: true }),
       supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
       supabase.from('pengguna').select('*').order('id', { ascending: true }),
-    ]).then(([resUnits, resProduk, resTrx, resUsers]) => {
+      supabase
+        .from('pengajuan_belanja')
+        .select('*')
+        .order('tanggal_pengajuan', { ascending: false }),
+    ]).then(([resUnits, resProduk, resTrx, resUsers, resPengajuan]) => {
       if (!active) return;
       if (resUnits.data) setUnits(resUnits.data);
       if (resProduk.data) setProduk(resProduk.data);
       if (resTrx.data) setTransaksi(resTrx.data);
       if (resUsers.data) setPenggunaList(resUsers.data);
+      if (resPengajuan.data) setPengajuanList(resPengajuan.data);
       setLoading(false);
     });
     return () => {
@@ -143,7 +170,71 @@ export default function OwnerPage() {
     };
   }, []);
 
-  // CRUD Keuangan
+  // ================= PERSETUJUAN PENGAJUAN BELANJA =================
+  const handleSetujuiPengajuan = async (item: PengajuanBelanja) => {
+    const konfirmasi = confirm(
+      `Setujui belanja "${item.nama_barang}" (+${item.jumlah_diminta} pcs) dengan estimasi biaya ${formatRp(
+        item.estimasi_biaya
+      )}?\n\nStok produk akan otomatis bertambah dan biaya dicatat ke pengeluaran.`
+    );
+    if (!konfirmasi) return;
+
+    // 1. Update status pengajuan menjadi disetujui
+    const { error: errUpdate } = await supabase
+      .from('pengajuan_belanja')
+      .update({ status: 'disetujui' })
+      .eq('id', item.id);
+
+    if (errUpdate) {
+      alert('Gagal menyetujui pengajuan: ' + errUpdate.message);
+      return;
+    }
+
+    // 2. Tambah stok ke tabel produk_stok jika terhubung dengan produk yang sudah ada
+    if (item.produk_id) {
+      const existingProd = produk.find((p) => p.id === item.produk_id);
+      if (existingProd) {
+        await supabase
+          .from('produk_stok')
+          .update({ stok: existingProd.stok + item.jumlah_diminta })
+          .eq('id', existingProd.id);
+      }
+    }
+
+    // 3. Catat ke pengeluaran keuangan jika estimasi_biaya > 0
+    if (item.estimasi_biaya > 0) {
+      await supabase.from('transaksi_keuangan').insert([
+        {
+          produk_id: item.produk_id,
+          jenis: 'pengeluaran',
+          keterangan: `Belanja Stok (${item.kategori}): ${item.nama_barang} (+${item.jumlah_diminta} pcs)`,
+          nominal: item.estimasi_biaya,
+        },
+      ]);
+    }
+
+    refreshAllData();
+  };
+
+  const handleTolakPengajuan = async (item: PengajuanBelanja) => {
+    if (!confirm(`Tolak pengajuan belanja "${item.nama_barang}"?`)) return;
+
+    const { error } = await supabase
+      .from('pengajuan_belanja')
+      .update({ status: 'ditolak' })
+      .eq('id', item.id);
+
+    if (error) alert('Gagal menolak pengajuan: ' + error.message);
+    else refreshAllData();
+  };
+
+  const handleHapusPengajuan = async (id: number) => {
+    if (!confirm('Hapus riwayat pengajuan ini?')) return;
+    await supabase.from('pengajuan_belanja').delete().eq('id', id);
+    refreshAllData();
+  };
+
+  // ================= CRUD KEUANGAN =================
   const handleTambahPengeluaran = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ketPengeluaran || !nomPengeluaran) return;
@@ -171,7 +262,7 @@ export default function OwnerPage() {
     else refreshAllData();
   };
 
-  // CRUD Unit PS
+  // ================= CRUD UNIT PS =================
   const handleSimpanUnit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!namaUnit || !tarifPerJam) return;
@@ -210,7 +301,7 @@ export default function OwnerPage() {
     else refreshAllData();
   };
 
-  // CRUD Produk Food & Drink
+  // ================= CRUD PRODUK FOOD & DRINK =================
   const handleSimpanProduk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!namaBarang || !hargaJual) return;
@@ -252,7 +343,7 @@ export default function OwnerPage() {
     else refreshAllData();
   };
 
-  // CRUD Pengguna
+  // ================= CRUD PENGGUNA =================
   const handleSimpanPengguna = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!namaUser || !pinUser) return;
@@ -312,6 +403,8 @@ export default function OwnerPage() {
     .reduce((sum, t) => sum + t.nominal, 0);
   const labaBersih = totalPemasukanPS + totalPemasukanFnB - totalPengeluaran;
 
+  const pengajuanMenungguCount = pengajuanList.filter((p) => p.status === 'menunggu').length;
+
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 text-slate-700 flex items-center justify-center font-medium">
@@ -331,10 +424,10 @@ export default function OwnerPage() {
             </div>
             <div>
               <h1 className="text-lg md:text-xl font-bold text-slate-900">
-                IP Game Rental Playstation — Dashboard Owner
+                IP Game Rental — Dashboard Owner
               </h1>
               <p className="text-xs text-slate-500">
-                Laporan Arus Keuangan, Master Unit PS, Stok Food & Drink & Akses Pengguna
+                Laporan Arus Kas, Persetujuan Belanja Kasir, Master Unit PS & Stok Food/Drink
               </p>
             </div>
           </div>
@@ -356,7 +449,7 @@ export default function OwnerPage() {
       </header>
 
       <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
-        {/* Navigasi Tab Fleksibel (Scrollable di Layar Kecil) */}
+        {/* Navigasi Tab */}
         <nav className="flex items-center gap-2 overflow-x-auto pb-2 mb-6">
           <button
             onClick={() => setActiveTab('keuangan')}
@@ -368,6 +461,29 @@ export default function OwnerPage() {
           >
             <Wallet className="w-4 h-4" /> Laporan Keuangan
           </button>
+
+          <button
+            onClick={() => setActiveTab('pengajuan')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              activeTab === 'pengajuan'
+                ? 'bg-violet-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ClipboardCheck className="w-4 h-4" /> Pengajuan Belanja Kasir
+            {pengajuanMenungguCount > 0 && (
+              <span
+                className={`px-2 py-0.5 text-xs rounded-full font-bold ${
+                  activeTab === 'pengajuan'
+                    ? 'bg-white text-violet-700'
+                    : 'bg-rose-100 text-rose-700'
+                }`}
+              >
+                {pengajuanMenungguCount}
+              </span>
+            )}
+          </button>
+
           <button
             onClick={() => setActiveTab('units')}
             className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
@@ -378,6 +494,7 @@ export default function OwnerPage() {
           >
             <Gamepad2 className="w-4 h-4" /> Unit PlayStation ({units.length})
           </button>
+
           <button
             onClick={() => setActiveTab('produk')}
             className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
@@ -388,6 +505,7 @@ export default function OwnerPage() {
           >
             <Package className="w-4 h-4" /> Stok Food & Drink ({produk.length})
           </button>
+
           <button
             onClick={() => setActiveTab('pengguna')}
             className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
@@ -401,7 +519,7 @@ export default function OwnerPage() {
         </nav>
 
         <main>
-          {/* TAB 1: KEUANGAN */}
+          {/* ================= TAB 1: LAPORAN KEUANGAN ================= */}
           {activeTab === 'keuangan' && (
             <div className="space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
@@ -462,12 +580,12 @@ export default function OwnerPage() {
               >
                 <div className="flex-1 min-w-[220px]">
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    Catat Pengeluaran Operasional (Listrik, Restock Food/Drink, Servis Stik, dll)
+                    Catat Pengeluaran Operasional Manual
                   </label>
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: Beli stok Indomie 1 dus"
+                    placeholder="Contoh: Bayar token listrik / servis stik"
                     value={ketPengeluaran}
                     onChange={(e) => setKetPengeluaran(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-rose-500 focus:outline-none"
@@ -565,7 +683,134 @@ export default function OwnerPage() {
             </div>
           )}
 
-          {/* TAB 2: UNITS PS */}
+          {/* ================= TAB 2: HASIL PELAPORAN & PERSETUJUAN BELANJA KASIR ================= */}
+          {activeTab === 'pengajuan' && (
+            <div className="space-y-6">
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Daftar Pelaporan Pengajuan Belanja dari Kasir
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Menyetujui pengajuan akan otomatis menambah stok barang terdaftar dan mencatat
+                    estimasi biaya ke pengeluaran keuangan.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 text-xs font-semibold">
+                  <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200">
+                    Menunggu Persetujuan: {pengajuanMenungguCount}
+                  </span>
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
+                      <tr>
+                        <th className="px-5 py-3.5">Waktu & Pelapor</th>
+                        <th className="px-5 py-3.5">Barang Diajukan</th>
+                        <th className="px-5 py-3.5">Kategori</th>
+                        <th className="px-5 py-3.5">Jumlah</th>
+                        <th className="px-5 py-3.5">Estimasi Biaya</th>
+                        <th className="px-5 py-3.5">Catatan</th>
+                        <th className="px-5 py-3.5 text-center">Persetujuan Owner</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {pengajuanList.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="px-5 py-10 text-center text-slate-400">
+                            Belum ada laporan pengajuan belanja dari kasir.
+                          </td>
+                        </tr>
+                      ) : (
+                        pengajuanList.map((item) => (
+                          <tr key={item.id} className="hover:bg-slate-50/80">
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <div className="text-xs font-semibold text-slate-800">
+                                {item.diajukan_oleh}
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {new Date(item.tanggal_pengajuan).toLocaleString('id-ID')}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5 font-bold text-slate-900">
+                              {item.nama_barang}
+                              {!item.produk_id && (
+                                <span className="ml-2 px-1.5 py-0.5 text-[10px] rounded bg-violet-100 text-violet-700 font-semibold">
+                                  Item Baru
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <span
+                                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                  item.kategori.toLowerCase() === 'drink'
+                                    ? 'bg-sky-50 text-sky-700'
+                                    : 'bg-orange-50 text-orange-700'
+                                }`}
+                              >
+                                {item.kategori}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 font-bold text-indigo-600">
+                              +{item.jumlah_diminta} pcs
+                            </td>
+                            <td className="px-5 py-3.5 font-semibold text-slate-800">
+                              {formatRp(item.estimasi_biaya)}
+                            </td>
+                            <td className="px-5 py-3.5 text-xs text-slate-500 max-w-xs">
+                              {item.catatan || '-'}
+                            </td>
+                            <td className="px-5 py-3.5 text-center whitespace-nowrap">
+                              {item.status === 'menunggu' ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    onClick={() => handleSetujuiPengajuan(item)}
+                                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg inline-flex items-center gap-1 shadow-2xs transition"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Setujui
+                                  </button>
+                                  <button
+                                    onClick={() => handleTolakPengajuan(item)}
+                                    className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold rounded-lg inline-flex items-center gap-1 transition"
+                                  >
+                                    <XCircle className="w-3.5 h-3.5" /> Tolak
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-2">
+                                  <span
+                                    className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${
+                                      item.status === 'disetujui'
+                                        ? 'bg-emerald-100 text-emerald-700'
+                                        : 'bg-rose-100 text-rose-700'
+                                    }`}
+                                  >
+                                    {item.status}
+                                  </span>
+                                  <button
+                                    onClick={() => handleHapusPengajuan(item.id)}
+                                    title="Hapus riwayat"
+                                    className="text-slate-400 hover:text-rose-600 p-1"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= TAB 3: UNITS PS ================= */}
           {activeTab === 'units' && (
             <div className="space-y-6">
               <form
@@ -579,7 +824,7 @@ export default function OwnerPage() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: TV 1"
+                    placeholder="Contoh: TV 4 atau VIP 2"
                     value={namaUnit}
                     onChange={(e) => setNamaUnit(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
@@ -698,7 +943,7 @@ export default function OwnerPage() {
             </div>
           )}
 
-          {/* TAB 3: PRODUK FOOD & DRINK */}
+          {/* ================= TAB 4: PRODUK FOOD & DRINK ================= */}
           {activeTab === 'produk' && (
             <div className="space-y-6">
               <form
@@ -849,7 +1094,7 @@ export default function OwnerPage() {
             </div>
           )}
 
-          {/* TAB 4: PENGGUNA & PIN */}
+          {/* ================= TAB 5: PENGGUNA & PIN ================= */}
           {activeTab === 'pengguna' && (
             <div className="space-y-6">
               <form
