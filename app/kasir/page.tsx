@@ -54,7 +54,6 @@ interface PengajuanBelanja {
   nama_barang: string;
   kategori: string;
   jumlah_diminta: number;
-  estimasi_biaya: number;
   catatan: string | null;
   diajukan_oleh: string;
   status: 'menunggu' | 'disetujui' | 'ditolak';
@@ -376,7 +375,6 @@ export default function KasirPage() {
         nama_barang: ajukanNama.trim(),
         kategori: ajukanKategori,
         jumlah_diminta: Number(ajukanJumlah),
-        estimasi_biaya: Number(ajukanBiaya || 0),
         catatan: ajukanCatatan.trim() || null,
         diajukan_oleh: namaKasir,
         status: 'menunggu',
@@ -853,20 +851,6 @@ export default function KasirPage() {
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    Estimasi Total Biaya Belanja (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    required
-                    min={0}
-                    placeholder="Contoh: 115000"
-                    value={ajukanBiaya}
-                    onChange={(e) => setAjukanBiaya(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
-                  />
-                </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">
@@ -908,7 +892,6 @@ export default function KasirPage() {
                     <th className="px-5 py-3">Barang</th>
                     <th className="px-5 py-3">Kategori</th>
                     <th className="px-5 py-3">Jumlah</th>
-                    <th className="px-5 py-3">Estimasi Biaya</th>
                     <th className="px-5 py-3">Catatan</th>
                     <th className="px-5 py-3 text-center">Status Owner</th>
                   </tr>
@@ -931,9 +914,6 @@ export default function KasirPage() {
                         </td>
                         <td className="px-5 py-3 text-slate-600">{item.kategori}</td>
                         <td className="px-5 py-3 font-semibold">+{item.jumlah_diminta} pcs</td>
-                        <td className="px-5 py-3 font-semibold text-slate-800">
-                          {formatRp(item.estimasi_biaya)}
-                        </td>
                         <td className="px-5 py-3 text-xs text-slate-500">
                           {item.catatan || '-'}
                         </td>
