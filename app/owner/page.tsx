@@ -1,307 +1,353 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { UnitPS, ProdukStok, Transaksi, formatRp } from '@/lib/types';
 import {
-  BarChart3,
-  Settings,
+  ShieldCheck,
   LogOut,
-  Plus,
-  Minus,
-  Download,
-  RefreshCw,
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Trash2,
-  Pencil,
+  TrendingUp,
+  TrendingDown,
+  Wallet,
   Gamepad2,
+  Package,
+  Users,
+  Plus,
+  Pencil,
+  Trash2,
+  Calendar,
+  X,
 } from 'lucide-react';
 
-export default function OwnerDashboard() {
-  const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'laporan' | 'master_crud'>('laporan');
+interface UnitPS {
+  id: number;
+  nama_unit: string;
+  tipe_konsol: string;
+  tarif_per_jam: number;
+  status: string;
+}
+
+interface ProdukStok {
+  id: number;
+  nama_barang: string;
+  kategori: string;
+  harga_jual: number;
+  stok: number;
+}
+
+interface TransaksiKeuangan {
+  id: number;
+  jenis: string;
+  keterangan: string;
+  nominal: number;
+  tanggal: string;
+}
+
+interface Pengguna {
+  id: number;
+  nama: string;
+  peran: string;
+  pin_akses: string;
+}
+
+const formatRp = (angka: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(angka);
+
+export default function OwnerPage() {
+  const [activeTab, setActiveTab] = useState<'keuangan' | 'units' | 'produk' | 'pengguna'>('keuangan');
+  const [loading, setLoading] = useState(true);
+
   const [units, setUnits] = useState<UnitPS[]>([]);
   const [produk, setProduk] = useState<ProdukStok[]>([]);
-  const [transaksi, setTransaksi] = useState<Transaksi[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [filterBulan, setFilterBulan] = useState<string>('');
+  const [transaksi, setTransaksi] = useState<TransaksiKeuangan[]>([]);
+  const [penggunaList, setPenggunaList] = useState<Pengguna[]>([]);
 
-  // State CRUD Unit PS
-  const [editingUnitId, setEditingUnitId] = useState<number | null>(null);
-  const [namaUnitBaru, setNamaUnitBaru] = useState('');
-  const [tipeKonsolBaru, setTipeKonsolBaru] = useState('PS5');
-  const [tarifUnitBaru, setTarifUnitBaru] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('');
 
-  // State CRUD Produk/Barang
-  const [editingProdukId, setEditingProdukId] = useState<number | null>(null);
-  const [namaBarangBaru, setNamaBarangBaru] = useState('');
-  const [hargaBarangBaru, setHargaBarangBaru] = useState('');
-  const [stokBarangBaru, setStokBarangBaru] = useState('');
+  const [ketPengeluaran, setKetPengeluaran] = useState('');
+  const [nomPengeluaran, setNomPengeluaran] = useState('');
 
-  // Proteksi Rute Khusus Owner
+  const [editUnitId, setEditUnitId] = useState<number | null>(null);
+  const [namaUnit, setNamaUnit] = useState('');
+  const [tipeKonsol, setTipeKonsol] = useState('PS4 Slim');
+  const [tarifPerJam, setTarifPerJam] = useState('');
+
+  const [editProdukId, setEditProdukId] = useState<number | null>(null);
+  const [namaBarang, setNamaBarang] = useState('');
+  const [kategoriBarang, setKategoriBarang] = useState<'Food' | 'Drink'>('Food');
+  const [hargaJual, setHargaJual] = useState('');
+  const [stokBarang, setStokBarang] = useState('');
+
+  const [editUserId, setEditUserId] = useState<number | null>(null);
+  const [namaUser, setNamaUser] = useState('');
+  const [peranUser, setPeranUser] = useState<'kasir' | 'owner'>('kasir');
+  const [pinUser, setPinUser] = useState('');
+
+  // Inisialisasi bulan berjalan (aman dari Next.js 16 prerender & React Compiler)
   useEffect(() => {
-    const role = sessionStorage.getItem('ps_ops_role');
-    if (role !== 'owner') {
-      router.replace('/');
-      return;
-    }
-
-    const initFilter = setTimeout(() => {
-      setFilterBulan(new Date().toISOString().slice(0, 7));
+    const timer = setTimeout(() => {
+      const d = new Date();
+      setSelectedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
-    return () => clearTimeout(initFilter);
-  }, [router]);
+  // Proteksi Role Owner
+  useEffect(() => {
+    const role = (
+      localStorage.getItem('ipgame_role') ||
+      sessionStorage.getItem('ipgame_role') ||
+      ''
+    ).toLowerCase();
 
-  const fetchAllData = async () => {
-    setLoading(true);
-    try {
-      const [resUnits, resProduk, resTransaksi] = await Promise.all([
-        supabase.from('units_ps').select('*').order('id', { ascending: true }),
-        supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
-        supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
-      ]);
-      if (resUnits.data) setUnits(resUnits.data);
-      if (resProduk.data) setProduk(resProduk.data);
-      if (resTransaksi.data) setTransaksi(resTransaksi.data);
-    } finally {
-      setLoading(false);
+    if (role !== 'owner') {
+      window.location.href = '/';
     }
-  };
+  }, []);
+
+  const refreshAllData = useCallback(async () => {
+    const [resUnits, resProduk, resTrx, resUsers] = await Promise.all([
+      supabase.from('units_ps').select('*').order('id', { ascending: true }),
+      supabase.from('produk_stok').select('*').order('id', { ascending: true }),
+      supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
+      supabase.from('pengguna').select('*').order('id', { ascending: true }),
+    ]);
+
+    if (resUnits.data) setUnits(resUnits.data);
+    if (resProduk.data) setProduk(resProduk.data);
+    if (resTrx.data) setTransaksi(resTrx.data);
+    if (resUsers.data) setPenggunaList(resUsers.data);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
     Promise.all([
       supabase.from('units_ps').select('*').order('id', { ascending: true }),
-      supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
+      supabase.from('produk_stok').select('*').order('id', { ascending: true }),
       supabase.from('transaksi_keuangan').select('*').order('tanggal', { ascending: false }),
-    ])
-      .then(([resUnits, resProduk, resTransaksi]) => {
-        if (!isMounted) return;
-        if (resUnits.data) setUnits(resUnits.data);
-        if (resProduk.data) setProduk(resProduk.data);
-        if (resTransaksi.data) setTransaksi(resTransaksi.data);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+      supabase.from('pengguna').select('*').order('id', { ascending: true }),
+    ]).then(([resUnits, resProduk, resTrx, resUsers]) => {
+      if (!active) return;
+      if (resUnits.data) setUnits(resUnits.data);
+      if (resProduk.data) setProduk(resProduk.data);
+      if (resTrx.data) setTransaksi(resTrx.data);
+      if (resUsers.data) setPenggunaList(resUsers.data);
+      setLoading(false);
+    });
     return () => {
-      isMounted = false;
+      active = false;
     };
   }, []);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('ps_ops_role');
-    router.replace('/');
-  };
-
-  // --- CRUD UNIT PS ---
-  const handleSimpanUnitPS = async (e: React.FormEvent) => {
+  // CRUD Keuangan
+  const handleTambahPengeluaran = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!namaUnitBaru || !tarifUnitBaru) return;
+    if (!ketPengeluaran || !nomPengeluaran) return;
 
-    if (editingUnitId) {
-      const { error } = await supabase
-        .from('units_ps')
-        .update({
-          nama_unit: namaUnitBaru,
-          tipe_konsol: tipeKonsolBaru,
-          tarif_per_jam: parseInt(tarifUnitBaru),
-        })
-        .eq('id', editingUnitId);
-      if (error) return alert(`Gagal update unit: ${error.message}`);
-    } else {
-      const { error } = await supabase.from('units_ps').insert({
-        nama_unit: namaUnitBaru,
-        tipe_konsol: tipeKonsolBaru,
-        tarif_per_jam: parseInt(tarifUnitBaru),
-        status: 'kosong',
-      });
-      if (error) return alert(`Gagal tambah unit: ${error.message}`);
+    const { error } = await supabase.from('transaksi_keuangan').insert([
+      {
+        jenis: 'pengeluaran',
+        keterangan: ketPengeluaran.trim(),
+        nominal: Number(nomPengeluaran),
+      },
+    ]);
+
+    if (error) alert('Gagal mencatat pengeluaran: ' + error.message);
+    else {
+      setKetPengeluaran('');
+      setNomPengeluaran('');
+      refreshAllData();
     }
-
-    setEditingUnitId(null);
-    setNamaUnitBaru('');
-    setTipeKonsolBaru('PS5');
-    setTarifUnitBaru('');
-    fetchAllData();
   };
 
-  const handleMulaiEditUnit = (unit: UnitPS) => {
-    setEditingUnitId(unit.id);
-    setNamaUnitBaru(unit.nama_unit);
-    setTipeKonsolBaru(unit.tipe_konsol);
-    setTarifUnitBaru(String(unit.tarif_per_jam));
+  const handleHapusTransaksi = async (id: number) => {
+    if (!confirm('Hapus catatan transaksi ini?')) return;
+    const { error } = await supabase.from('transaksi_keuangan').delete().eq('id', id);
+    if (error) alert('Gagal menghapus transaksi: ' + error.message);
+    else refreshAllData();
   };
 
-  const handleHapusUnitPS = async (unit: UnitPS) => {
-    if (unit.status === 'main') return alert('Unit sedang digunakan bermain!');
-    if (!window.confirm(`Hapus ${unit.nama_unit}?`)) return;
+  // CRUD Unit PS
+  const handleSimpanUnit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!namaUnit || !tarifPerJam) return;
 
-    const { error } = await supabase.from('units_ps').delete().eq('id', unit.id);
-    if (error) return alert(`Gagal menghapus unit: ${error.message}`);
-    fetchAllData();
+    const payload = {
+      nama_unit: namaUnit.trim(),
+      tipe_konsol: tipeKonsol,
+      tarif_per_jam: Number(tarifPerJam),
+    };
+
+    const { error } = editUnitId
+      ? await supabase.from('units_ps').update(payload).eq('id', editUnitId)
+      : await supabase.from('units_ps').insert([{ ...payload, status: 'kosong', durasi_paket_jam: 0 }]);
+
+    if (error) alert('Gagal menyimpan unit: ' + error.message);
+    else {
+      setEditUnitId(null);
+      setNamaUnit('');
+      setTipeKonsol('PS4 Slim');
+      setTarifPerJam('');
+      refreshAllData();
+    }
   };
 
-  // --- CRUD PRODUK / BARANG ---
+  const handleEditUnitClick = (u: UnitPS) => {
+    setEditUnitId(u.id);
+    setNamaUnit(u.nama_unit);
+    setTipeKonsol(u.tipe_konsol);
+    setTarifPerJam(String(u.tarif_per_jam));
+  };
+
+  const handleHapusUnit = async (id: number) => {
+    if (!confirm('Yakin ingin menghapus unit PS ini?')) return;
+    const { error } = await supabase.from('units_ps').delete().eq('id', id);
+    if (error) alert('Gagal menghapus unit: ' + error.message);
+    else refreshAllData();
+  };
+
+  // CRUD Produk Food & Drink
   const handleSimpanProduk = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!namaBarangBaru || !hargaBarangBaru) return;
+    if (!namaBarang || !hargaJual) return;
 
-    if (editingProdukId) {
-      const { error } = await supabase
-        .from('produk_stok')
-        .update({
-          nama_barang: namaBarangBaru,
-          harga_jual: parseInt(hargaBarangBaru),
-          stok: parseInt(stokBarangBaru) || 0,
-        })
-        .eq('id', editingProdukId);
-      if (error) return alert(`Gagal update barang: ${error.message}`);
-    } else {
-      const { error } = await supabase.from('produk_stok').insert({
-        nama_barang: namaBarangBaru,
-        kategori: 'F&B',
-        harga_jual: parseInt(hargaBarangBaru),
-        stok: parseInt(stokBarangBaru) || 0,
-      });
-      if (error) return alert(`Gagal tambah barang: ${error.message}`);
+    const payload = {
+      nama_barang: namaBarang.trim(),
+      kategori: kategoriBarang,
+      harga_jual: Number(hargaJual),
+      stok: Number(stokBarang || 0),
+    };
+
+    const { error } = editProdukId
+      ? await supabase.from('produk_stok').update(payload).eq('id', editProdukId)
+      : await supabase.from('produk_stok').insert([payload]);
+
+    if (error) alert('Gagal menyimpan produk: ' + error.message);
+    else {
+      setEditProdukId(null);
+      setNamaBarang('');
+      setKategoriBarang('Food');
+      setHargaJual('');
+      setStokBarang('');
+      refreshAllData();
     }
-
-    setEditingProdukId(null);
-    setNamaBarangBaru('');
-    setHargaBarangBaru('');
-    setStokBarangBaru('');
-    fetchAllData();
   };
 
-  const handleMulaiEditProduk = (item: ProdukStok) => {
-    setEditingProdukId(item.id);
-    setNamaBarangBaru(item.nama_barang);
-    setHargaBarangBaru(String(item.harga_jual));
-    setStokBarangBaru(String(item.stok));
+  const handleEditProdukClick = (p: ProdukStok) => {
+    setEditProdukId(p.id);
+    setNamaBarang(p.nama_barang);
+    setKategoriBarang(p.kategori.toLowerCase() === 'drink' ? 'Drink' : 'Food');
+    setHargaJual(String(p.harga_jual));
+    setStokBarang(String(p.stok));
   };
 
-  const handleUbahStok = async (item: ProdukStok, delta: number) => {
-    const stokBaru = Math.max(0, item.stok + delta);
-    const { error } = await supabase
-      .from('produk_stok')
-      .update({ stok: stokBaru })
-      .eq('id', item.id);
-    if (error) return alert(`Gagal ubah stok: ${error.message}`);
-    fetchAllData();
+  const handleHapusProduk = async (id: number) => {
+    if (!confirm('Yakin ingin menghapus produk ini?')) return;
+    const { error } = await supabase.from('produk_stok').delete().eq('id', id);
+    if (error) alert('Gagal menghapus produk: ' + error.message);
+    else refreshAllData();
   };
 
-  const handleHapusProduk = async (item: ProdukStok) => {
-    if (!window.confirm(`Hapus barang "${item.nama_barang}"?`)) return;
-    const { error } = await supabase.from('produk_stok').delete().eq('id', item.id);
-    if (error) return alert(`Gagal hapus barang: ${error.message}`);
-    fetchAllData();
+  // CRUD Pengguna
+  const handleSimpanPengguna = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!namaUser || !pinUser) return;
+
+    const payload = {
+      nama: namaUser.trim(),
+      peran: peranUser,
+      pin_akses: pinUser.trim(),
+    };
+
+    const { error } = editUserId
+      ? await supabase.from('pengguna').update(payload).eq('id', editUserId)
+      : await supabase.from('pengguna').insert([payload]);
+
+    if (error) alert('Gagal menyimpan pengguna: ' + error.message);
+    else {
+      setEditUserId(null);
+      setNamaUser('');
+      setPeranUser('kasir');
+      setPinUser('');
+      refreshAllData();
+    }
   };
 
-  // --- LAPORAN & TRANSAKSI ---
-  const handleHapusTransaksi = async (id: number) => {
-    if (!window.confirm('Hapus riwayat transaksi ini?')) return;
-    const { error } = await supabase.from('transaksi_keuangan').delete().eq('id', id);
-    if (error) return alert(`Gagal hapus transaksi: ${error.message}`);
-    fetchAllData();
+  const handleEditUserClick = (usr: Pengguna) => {
+    setEditUserId(usr.id);
+    setNamaUser(usr.nama);
+    setPeranUser(usr.peran === 'owner' ? 'owner' : 'kasir');
+    setPinUser(usr.pin_akses);
   };
 
-  const transaksiBulanIni = filterBulan
-    ? transaksi.filter((t) => t.tanggal.startsWith(filterBulan))
+  const handleHapusPengguna = async (id: number) => {
+    if (!confirm('Hapus pengguna ini?')) return;
+    const { error } = await supabase.from('pengguna').delete().eq('id', id);
+    if (error) alert('Gagal menghapus pengguna: ' + error.message);
+    else refreshAllData();
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('ipgame_role');
+    localStorage.removeItem('ipgame_name');
+    sessionStorage.clear();
+    window.location.href = '/';
+  };
+
+  const transaksiBulanIni = selectedMonth
+    ? transaksi.filter((t) => t.tanggal && t.tanggal.startsWith(selectedMonth))
     : transaksi;
-
   const totalPemasukanPS = transaksiBulanIni
     .filter((t) => t.jenis === 'pemasukan_ps')
-    .reduce((acc, curr) => acc + curr.nominal, 0);
-
+    .reduce((sum, t) => sum + t.nominal, 0);
   const totalPemasukanFnB = transaksiBulanIni
     .filter((t) => t.jenis === 'pemasukan_fnb')
-    .reduce((acc, curr) => acc + curr.nominal, 0);
-
+    .reduce((sum, t) => sum + t.nominal, 0);
   const totalPengeluaran = transaksiBulanIni
     .filter((t) => t.jenis === 'pengeluaran')
-    .reduce((acc, curr) => acc + curr.nominal, 0);
-
+    .reduce((sum, t) => sum + t.nominal, 0);
   const labaBersih = totalPemasukanPS + totalPemasukanFnB - totalPengeluaran;
 
-  const handleExportCSV = () => {
-    const headers = ['Tanggal,Jenis Transaksi,Keterangan,Nominal'];
-    const rows = transaksiBulanIni.map(
-      (t) =>
-        `"${new Date(t.tanggal).toLocaleString('id-ID')}","${t.jenis}","${t.keterangan}",${t.nominal}`
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-700 flex items-center justify-center font-medium">
+        Memuat dashboard owner...
+      </div>
     );
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Laporan_Owner_PS_${filterBulan || 'Semua'}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
-      <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Header Sticky Putih */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 md:px-8 py-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="bg-amber-600 p-2.5 rounded-xl">
-              <BarChart3 className="w-6 h-6 text-white" />
+            <div className="p-2.5 bg-emerald-600 rounded-xl shadow-sm">
+              <ShieldCheck className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-lg leading-tight">Dashboard Owner</h1>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400">
-                  Admin & Monitoring
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">IP Game Rental</p>
+              <h1 className="text-lg md:text-xl font-bold text-slate-900">
+                IP Game Rental Playstation — Dashboard Owner
+              </h1>
+              <p className="text-xs text-slate-500">
+                Laporan Arus Keuangan, Master Unit PS, Stok Food & Drink & Akses Pengguna
+              </p>
             </div>
           </div>
-
-          <nav className="flex flex-wrap bg-slate-800 p-1 rounded-xl gap-1">
+          <div className="flex items-center gap-2.5">
             <button
-              onClick={() => setActiveTab('laporan')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                activeTab === 'laporan'
-                  ? 'bg-amber-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
+              onClick={() => (window.location.href = '/kasir')}
+              className="px-4 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-sm font-semibold transition"
             >
-              <BarChart3 className="w-4 h-4" /> Laporan Bulanan
-            </button>
-            <button
-              onClick={() => setActiveTab('master_crud')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                activeTab === 'master_crud'
-                  ? 'bg-amber-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Settings className="w-4 h-4" /> Master Data (CRUD)
-            </button>
-            <button
-              onClick={() => router.push('/kasir')}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-emerald-400 hover:bg-slate-700 transition"
-            >
-              <Gamepad2 className="w-4 h-4" /> Buka Layar Kasir
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={fetchAllData}
-              className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
-              title="Segarkan Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Buka Panel Kasir
             </button>
             <button
               onClick={handleLogout}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-rose-950 hover:text-rose-400 rounded-lg text-xs font-medium text-slate-300 transition"
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-700 hover:text-rose-600 rounded-xl text-sm font-medium transition"
             >
               <LogOut className="w-4 h-4" /> Keluar
             </button>
@@ -309,180 +355,338 @@ export default function OwnerDashboard() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        {/* ================= TAB 1: LAPORAN BULANAN ================= */}
-        {activeTab === 'laporan' && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap justify-between items-center gap-4">
-              <div>
-                <h2 className="text-xl font-bold">Laporan Keuangan Bulanan</h2>
-                <p className="text-sm text-slate-400">
-                  Pantauan real-time pemasukan sewa PS, penjualan F&B, dan pengeluaran
-                </p>
-              </div>
+      <div className="max-w-7xl mx-auto px-4 md:px-8 py-6">
+        {/* Navigasi Tab Fleksibel (Scrollable di Layar Kecil) */}
+        <nav className="flex items-center gap-2 overflow-x-auto pb-2 mb-6">
+          <button
+            onClick={() => setActiveTab('keuangan')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              activeTab === 'keuangan'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Wallet className="w-4 h-4" /> Laporan Keuangan
+          </button>
+          <button
+            onClick={() => setActiveTab('units')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              activeTab === 'units'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Gamepad2 className="w-4 h-4" /> Unit PlayStation ({units.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('produk')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              activeTab === 'produk'
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Package className="w-4 h-4" /> Stok Food & Drink ({produk.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('pengguna')}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 whitespace-nowrap transition ${
+              activeTab === 'pengguna'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'bg-white border border-slate-200 text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Users className="w-4 h-4" /> Pengguna & PIN ({penggunaList.length})
+          </button>
+        </nav>
 
-              <div className="flex items-center gap-3">
+        <main>
+          {/* TAB 1: KEUANGAN */}
+          {activeTab === 'keuangan' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 p-4 rounded-2xl shadow-xs">
+                <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                  <Calendar className="w-4 h-4 text-emerald-600" />
+                  <span>Periode Laporan Bulanan:</span>
+                </div>
                 <input
                   type="month"
-                  value={filterBulan}
-                  onChange={(e) => setFilterBulan(e.target.value)}
-                  className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-sm"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2 text-sm text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-indigo-600" /> Pemasukan Rental PS
+                  </p>
+                  <p className="text-2xl font-bold text-indigo-600 mt-2">
+                    {formatRp(totalPemasukanPS)}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-amber-600" /> Pemasukan Food & Drink
+                  </p>
+                  <p className="text-2xl font-bold text-amber-600 mt-2">
+                    {formatRp(totalPemasukanFnB)}
+                  </p>
+                </div>
+                <div className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs">
+                  <p className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+                    <TrendingDown className="w-4 h-4 text-rose-600" /> Total Pengeluaran
+                  </p>
+                  <p className="text-2xl font-bold text-rose-600 mt-2">
+                    {formatRp(totalPengeluaran)}
+                  </p>
+                </div>
+                <div className="bg-emerald-50/70 border border-emerald-200 p-5 rounded-2xl shadow-xs">
+                  <p className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-emerald-600" /> Laba Bersih Bulan Ini
+                  </p>
+                  <p
+                    className={`text-2xl font-extrabold mt-2 ${
+                      labaBersih >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                    }`}
+                  >
+                    {formatRp(labaBersih)}
+                  </p>
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleTambahPengeluaran}
+                className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs flex flex-wrap items-end gap-4"
+              >
+                <div className="flex-1 min-w-[220px]">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Catat Pengeluaran Operasional (Listrik, Restock Food/Drink, Servis Stik, dll)
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: Beli stok Indomie 1 dus"
+                    value={ketPengeluaran}
+                    onChange={(e) => setKetPengeluaran(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-rose-500 focus:outline-none"
+                  />
+                </div>
+                <div className="w-48">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Nominal (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    placeholder="50000"
+                    value={nomPengeluaran}
+                    onChange={(e) => setNomPengeluaran(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-rose-500 focus:outline-none"
+                  />
+                </div>
                 <button
-                  onClick={handleExportCSV}
-                  className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-xl"
+                  type="submit"
+                  className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition"
                 >
-                  <Download className="w-4 h-4" /> Export Excel/CSV
+                  <Plus className="w-4 h-4" /> Catat Pengeluaran
                 </button>
-              </div>
-            </div>
+              </form>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-                <p className="text-xs text-slate-400">Pemasukan Sewa PS</p>
-                <p className="text-xl font-bold text-indigo-400 mt-1">
-                  {formatRp(totalPemasukanPS)}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-                <p className="text-xs text-slate-400">Pemasukan Makanan/Minuman</p>
-                <p className="text-xl font-bold text-emerald-400 mt-1">
-                  {formatRp(totalPemasukanFnB)}
-                </p>
-              </div>
-              <div className="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-                <p className="text-xs text-slate-400">Total Pengeluaran</p>
-                <p className="text-xl font-bold text-rose-400 mt-1">
-                  {formatRp(totalPengeluaran)}
-                </p>
-              </div>
-              <div className="bg-amber-950/40 border border-amber-500/40 p-5 rounded-2xl">
-                <p className="text-xs text-amber-300">Laba Bersih Bulan Ini</p>
-                <p className="text-2xl font-bold text-white mt-1">{formatRp(labaBersih)}</p>
-              </div>
-            </div>
-
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5">
-              <h3 className="font-bold mb-4">
-                Rincian Transaksi ({transaksiBulanIni.length} Transaksi)
-              </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-800 text-slate-400">
-                    <tr>
-                      <th className="pb-3">Waktu</th>
-                      <th className="pb-3">Kategori</th>
-                      <th className="pb-3">Keterangan</th>
-                      <th className="pb-3 text-right">Nominal</th>
-                      <th className="pb-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {transaksiBulanIni.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-slate-500">
-                          Belum ada transaksi pada bulan ini.
-                        </td>
+                        <th className="px-5 py-3.5">Waktu</th>
+                        <th className="px-5 py-3.5">Kategori</th>
+                        <th className="px-5 py-3.5">Keterangan</th>
+                        <th className="px-5 py-3.5 text-right">Nominal</th>
+                        <th className="px-5 py-3.5 text-center">Aksi</th>
                       </tr>
-                    ) : (
-                      transaksiBulanIni.map((t) => {
-                        const isKeluar = t.jenis === 'pengeluaran';
-                        return (
-                          <tr key={t.id}>
-                            <td className="py-3 text-slate-400">
-                              {new Date(t.tanggal).toLocaleString('id-ID', {
-                                day: '2-digit',
-                                month: 'short',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {transaksiBulanIni.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-10 text-center text-slate-400">
+                            Belum ada transaksi pada periode bulan ini.
+                          </td>
+                        </tr>
+                      ) : (
+                        transaksiBulanIni.map((t) => (
+                          <tr key={t.id} className="hover:bg-slate-50/80">
+                            <td className="px-5 py-3.5 text-xs text-slate-500 whitespace-nowrap">
+                              {new Date(t.tanggal).toLocaleString('id-ID')}
                             </td>
-                            <td className="py-3">
+                            <td className="px-5 py-3.5">
                               <span
-                                className={`inline-flex items-center gap-1 text-xs font-medium px-2.5 py-0.5 rounded-full ${
-                                  isKeluar
-                                    ? 'bg-rose-500/20 text-rose-400'
-                                    : 'bg-emerald-500/20 text-emerald-400'
+                                className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                                  t.jenis === 'pemasukan_ps'
+                                    ? 'bg-indigo-50 text-indigo-700'
+                                    : t.jenis === 'pemasukan_fnb'
+                                    ? 'bg-amber-50 text-amber-700'
+                                    : 'bg-rose-50 text-rose-700'
                                 }`}
                               >
-                                {isKeluar ? (
-                                  <ArrowDownCircle className="w-3 h-3" />
-                                ) : (
-                                  <ArrowUpCircle className="w-3 h-3" />
-                                )}
                                 {t.jenis === 'pemasukan_ps'
-                                  ? 'Rental PS'
+                                  ? 'Sewa PS'
                                   : t.jenis === 'pemasukan_fnb'
-                                  ? 'F&B'
+                                  ? 'Food & Drink'
                                   : 'Pengeluaran'}
                               </span>
                             </td>
-                            <td className="py-3">{t.keterangan}</td>
+                            <td className="px-5 py-3.5 text-slate-800">{t.keterangan}</td>
                             <td
-                              className={`py-3 text-right font-semibold ${
-                                isKeluar ? 'text-rose-400' : 'text-emerald-400'
+                              className={`px-5 py-3.5 text-right font-bold ${
+                                t.jenis === 'pengeluaran' ? 'text-rose-600' : 'text-emerald-600'
                               }`}
                             >
-                              {isKeluar ? '-' : '+'} {formatRp(t.nominal)}
+                              {t.jenis === 'pengeluaran' ? '-' : '+'}
+                              {formatRp(t.nominal)}
                             </td>
-                            <td className="py-3 text-right">
+                            <td className="px-5 py-3.5 text-center">
                               <button
                                 onClick={() => handleHapusTransaksi(t.id)}
-                                className="p-1.5 text-slate-500 hover:text-rose-400 transition"
-                                title="Hapus Transaksi"
+                                className="text-slate-400 hover:text-rose-600 p-1 transition"
+                                title="Hapus transaksi"
                               >
                                 <Trash2 className="w-4 h-4 inline" />
                               </button>
                             </td>
                           </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* ================= TAB 2: MASTER DATA CRUD (UNIT PS & BARANG) ================= */}
-        {activeTab === 'master_crud' && (
-          <div className="space-y-8">
-            {/* CRUD UNIT PS */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
-                <h2 className="text-lg font-bold mb-4">CRUD Unit PlayStation & Tarif</h2>
+          {/* TAB 2: UNITS PS */}
+          {activeTab === 'units' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={handleSimpanUnit}
+                className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs flex flex-wrap items-end gap-4"
+              >
+                <div className="flex-1 min-w-[180px]">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Nama Unit / TV
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: TV 1"
+                    value={namaUnit}
+                    onChange={(e) => setNamaUnit(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="w-44">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Tipe Konsol
+                  </label>
+                  <select
+                    value={tipeKonsol}
+                    onChange={(e) => setTipeKonsol(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  >
+                    <option value="PS3">PS3</option>
+                    <option value="PS4 Slim">PS4 Slim</option>
+                    <option value="PS4 Pro">PS4 Pro</option>
+                    <option value="PS5">PS5</option>
+                  </select>
+                </div>
+                <div className="w-44">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Tarif per Jam (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1000}
+                    placeholder="6000"
+                    value={tarifPerJam}
+                    onChange={(e) => setTarifPerJam(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {editUnitId ? 'Simpan Perubahan' : 'Tambah Unit'}
+                  </button>
+                  {editUnitId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditUnitId(null);
+                        setNamaUnit('');
+                        setTarifPerJam('');
+                      }}
+                      className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-800 text-slate-400">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
                       <tr>
-                        <th className="pb-3">Nama Unit</th>
-                        <th className="pb-3">Konsol</th>
-                        <th className="pb-3">Tarif / Jam</th>
-                        <th className="pb-3 text-right">Aksi</th>
+                        <th className="px-5 py-3.5">No. Billing</th>
+                        <th className="px-5 py-3.5">Nama Unit</th>
+                        <th className="px-5 py-3.5">Tipe Konsol</th>
+                        <th className="px-5 py-3.5">Tarif / Jam</th>
+                        <th className="px-5 py-3.5">Status</th>
+                        <th className="px-5 py-3.5 text-center">Aksi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {units.map((unit) => (
-                        <tr
-                          key={unit.id}
-                          className={editingUnitId === unit.id ? 'bg-indigo-950/30' : ''}
-                        >
-                          <td className="py-3 font-medium">{unit.nama_unit}</td>
-                          <td className="py-3 text-indigo-400">{unit.tipe_konsol}</td>
-                          <td className="py-3 font-semibold">{formatRp(unit.tarif_per_jam)}</td>
-                          <td className="py-3 text-right space-x-2">
-                            <button
-                              onClick={() => handleMulaiEditUnit(unit)}
-                              className="px-3 py-1 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition"
+                    <tbody className="divide-y divide-slate-100">
+                      {units.map((u) => (
+                        <tr key={u.id} className="hover:bg-slate-50/80">
+                          <td className="px-5 py-3.5 font-mono font-semibold text-indigo-600">
+                            #{u.id}
+                          </td>
+                          <td className="px-5 py-3.5 font-bold text-slate-900">{u.nama_unit}</td>
+                          <td className="px-5 py-3.5 text-slate-700">{u.tipe_konsol}</td>
+                          <td className="px-5 py-3.5 font-semibold text-emerald-600">
+                            {formatRp(u.tarif_per_jam)}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                u.status === 'main'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
                             >
-                              <Pencil className="w-3 h-3" /> Edit
+                              {u.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-center space-x-2">
+                            <button
+                              onClick={() => handleEditUnitClick(u)}
+                              className="text-amber-600 hover:text-amber-700 p-1"
+                              title="Edit unit"
+                            >
+                              <Pencil className="w-4 h-4 inline" />
                             </button>
                             <button
-                              onClick={() => handleHapusUnitPS(unit)}
-                              className="p-1.5 bg-rose-950/60 hover:bg-rose-900 text-rose-400 rounded-lg inline-flex items-center transition"
+                              onClick={() => handleHapusUnit(u.id)}
+                              className="text-rose-500 hover:text-rose-700 p-1"
+                              title="Hapus unit"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 inline" />
                             </button>
                           </td>
                         </tr>
@@ -491,134 +695,149 @@ export default function OwnerDashboard() {
                   </table>
                 </div>
               </div>
-
-              <div>
-                <form
-                  onSubmit={handleSimpanUnitPS}
-                  className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
-                >
-                  <h2 className="text-lg font-bold">
-                    {editingUnitId ? 'Edit Unit TV' : 'Tambah Unit TV'}
-                  </h2>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Nama Unit / Nomor TV</label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: TV 5"
-                      value={namaUnitBaru}
-                      onChange={(e) => setNamaUnitBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Tipe Konsol</label>
-                    <select
-                      value={tipeKonsolBaru}
-                      onChange={(e) => setTipeKonsolBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                    >
-                      <option value="PS3">PS3</option>
-                      <option value="PS4 Slim">PS4 Slim</option>
-                      <option value="PS4 Pro">PS4 Pro</option>
-                      <option value="PS5">PS5</option>
-                      <option value="PS5 Digital">PS5 Digital</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Tarif / Jam (Rp)</label>
-                    <input
-                      type="number"
-                      placeholder="Contoh: 15000"
-                      value={tarifUnitBaru}
-                      onChange={(e) => setTarifUnitBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex gap-2">
-                    <button
-                      type="submit"
-                      className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl text-sm transition"
-                    >
-                      {editingUnitId ? 'Simpan Perubahan' : 'Tambah Unit'}
-                    </button>
-                    {editingUnitId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingUnitId(null);
-                          setNamaUnitBaru('');
-                          setTarifUnitBaru('');
-                        }}
-                        className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-sm transition"
-                      >
-                        Batal
-                      </button>
-                    )}
-                  </div>
-                </form>
-              </div>
             </div>
+          )}
 
-            {/* CRUD BARANG & STOK */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
-                <h2 className="text-lg font-bold mb-1">CRUD Barang & Stok F&B</h2>
-                <p className="text-xs text-slate-400 mb-4">
-                  Kelola daftar barang yang tampil di layar Kasir.
-                </p>
+          {/* TAB 3: PRODUK FOOD & DRINK */}
+          {activeTab === 'produk' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={handleSimpanProduk}
+                className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs flex flex-wrap items-end gap-4"
+              >
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Nama Makanan / Minuman
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: Kopi Good Day"
+                    value={namaBarang}
+                    onChange={(e) => setNamaBarang(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+                <div className="w-40">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Kategori
+                  </label>
+                  <select
+                    value={kategoriBarang}
+                    onChange={(e) => setKategoriBarang(e.target.value as 'Food' | 'Drink')}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                  >
+                    <option value="Food">Food</option>
+                    <option value="Drink">Drink</option>
+                  </select>
+                </div>
+                <div className="w-40">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Harga Jual (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={500}
+                    placeholder="5000"
+                    value={hargaJual}
+                    onChange={(e) => setHargaJual(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+                <div className="w-32">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">Stok</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    placeholder="25"
+                    value={stokBarang}
+                    onChange={(e) => setStokBarang(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {editProdukId ? 'Simpan Perubahan' : 'Tambah Produk'}
+                  </button>
+                  {editProdukId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditProdukId(null);
+                        setNamaBarang('');
+                        setKategoriBarang('Food');
+                        setHargaJual('');
+                        setStokBarang('');
+                      }}
+                      className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="border-b border-slate-800 text-slate-400">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
                       <tr>
-                        <th className="pb-3">Nama Barang</th>
-                        <th className="pb-3">Harga Jual</th>
-                        <th className="pb-3">Stok</th>
-                        <th className="pb-3 text-right">Aksi</th>
+                        <th className="px-5 py-3.5">Nama Produk</th>
+                        <th className="px-5 py-3.5">Kategori</th>
+                        <th className="px-5 py-3.5">Harga Jual</th>
+                        <th className="px-5 py-3.5">Sisa Stok</th>
+                        <th className="px-5 py-3.5 text-center">Aksi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
-                      {produk.map((item) => (
-                        <tr
-                          key={item.id}
-                          className={editingProdukId === item.id ? 'bg-indigo-950/30' : ''}
-                        >
-                          <td className="py-3 font-medium">{item.nama_barang}</td>
-                          <td className="py-3">{formatRp(item.harga_jual)}</td>
-                          <td className="py-3">
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleUbahStok(item, -1)}
-                                className="p-1 bg-slate-800 hover:bg-slate-700 rounded"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="font-bold px-2 text-emerald-400">{item.stok}</span>
-                              <button
-                                onClick={() => handleUbahStok(item, 1)}
-                                className="p-1 bg-slate-800 hover:bg-slate-700 rounded"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </td>
-                          <td className="py-3 text-right space-x-2">
-                            <button
-                              onClick={() => handleMulaiEditProduk(item)}
-                              className="px-3 py-1 bg-indigo-600/20 hover:bg-indigo-600/40 text-indigo-300 rounded-lg text-xs font-medium inline-flex items-center gap-1 transition"
+                    <tbody className="divide-y divide-slate-100">
+                      {produk.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/80">
+                          <td className="px-5 py-3.5 font-bold text-slate-900">{p.nama_barang}</td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                p.kategori.toLowerCase() === 'drink'
+                                  ? 'bg-sky-50 text-sky-700'
+                                  : 'bg-orange-50 text-orange-700'
+                              }`}
                             >
-                              <Pencil className="w-3 h-3" /> Edit
+                              {p.kategori}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 font-semibold text-amber-700">
+                            {formatRp(p.harga_jual)}
+                          </td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                                p.stok <= 5
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {p.stok} pcs
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-center space-x-2">
+                            <button
+                              onClick={() => handleEditProdukClick(p)}
+                              className="text-amber-600 hover:text-amber-700 p-1"
+                              title="Edit produk"
+                            >
+                              <Pencil className="w-4 h-4 inline" />
                             </button>
                             <button
-                              onClick={() => handleHapusProduk(item)}
-                              className="p-1.5 bg-rose-950/60 hover:bg-rose-900 text-rose-400 rounded-lg inline-flex items-center transition"
+                              onClick={() => handleHapusProduk(p.id)}
+                              className="text-rose-500 hover:text-rose-700 p-1"
+                              title="Hapus produk"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 inline" />
                             </button>
                           </td>
                         </tr>
@@ -627,80 +846,133 @@ export default function OwnerDashboard() {
                   </table>
                 </div>
               </div>
+            </div>
+          )}
 
-              <div>
-                <form
-                  onSubmit={handleSimpanProduk}
-                  className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
-                >
-                  <h2 className="text-lg font-bold">
-                    {editingProdukId ? 'Edit Barang' : 'Tambah Barang Baru'}
-                  </h2>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Nama Barang</label>
-                    <input
-                      type="text"
-                      placeholder="Contoh: Indomie Goreng"
-                      value={namaBarangBaru}
-                      onChange={(e) => setNamaBarangBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Harga Jual (Rp)</label>
-                    <input
-                      type="number"
-                      placeholder="Contoh: 10000"
-                      value={hargaBarangBaru}
-                      onChange={(e) => setHargaBarangBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Jumlah Stok</label>
-                    <input
-                      type="number"
-                      placeholder="Contoh: 20"
-                      value={stokBarangBaru}
-                      onChange={(e) => setStokBarangBaru(e.target.value)}
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex gap-2">
+          {/* TAB 4: PENGGUNA & PIN */}
+          {activeTab === 'pengguna' && (
+            <div className="space-y-6">
+              <form
+                onSubmit={handleSimpanPengguna}
+                className="bg-white border border-slate-200 p-5 rounded-2xl shadow-xs flex flex-wrap items-end gap-4"
+              >
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Nama Pengguna
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: Kasir Shift Malam"
+                    value={namaUser}
+                    onChange={(e) => setNamaUser(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+                <div className="w-40">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Peran (Role)
+                  </label>
+                  <select
+                    value={peranUser}
+                    onChange={(e) => setPeranUser(e.target.value as 'kasir' | 'owner')}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-sky-500 focus:outline-none"
+                  >
+                    <option value="kasir">Kasir</option>
+                    <option value="owner">Owner</option>
+                  </select>
+                </div>
+                <div className="w-40">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    PIN Akses
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={10}
+                    placeholder="1234"
+                    value={pinUser}
+                    onChange={(e) => setPinUser(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-mono text-slate-900 focus:bg-white focus:border-sky-500 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-xl flex items-center gap-1.5 shadow-sm transition"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {editUserId ? 'Simpan Perubahan' : 'Tambah Pengguna'}
+                  </button>
+                  {editUserId && (
                     <button
-                      type="submit"
-                      className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl text-sm transition"
+                      type="button"
+                      onClick={() => {
+                        setEditUserId(null);
+                        setNamaUser('');
+                        setPinUser('');
+                      }}
+                      className="p-2.5 bg-slate-100 hover:bg-slate-200 rounded-xl text-slate-600"
                     >
-                      {editingProdukId ? 'Simpan Perubahan' : 'Tambah Barang'}
+                      <X className="w-4 h-4" />
                     </button>
-                    {editingProdukId && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingProdukId(null);
-                          setNamaBarangBaru('');
-                          setHargaBarangBaru('');
-                          setStokBarangBaru('');
-                        }}
-                        className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-sm transition"
-                      >
-                        Batal
-                      </button>
-                    )}
-                  </div>
-                </form>
+                  )}
+                </div>
+              </form>
+
+              <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 text-xs uppercase font-bold">
+                      <tr>
+                        <th className="px-5 py-3.5">Nama</th>
+                        <th className="px-5 py-3.5">Peran</th>
+                        <th className="px-5 py-3.5">PIN Akses</th>
+                        <th className="px-5 py-3.5 text-center">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {penggunaList.map((usr) => (
+                        <tr key={usr.id} className="hover:bg-slate-50/80">
+                          <td className="px-5 py-3.5 font-bold text-slate-900">{usr.nama}</td>
+                          <td className="px-5 py-3.5">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full uppercase text-xs font-bold ${
+                                usr.peran === 'owner'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : 'bg-indigo-100 text-indigo-700'
+                              }`}
+                            >
+                              {usr.peran}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 font-mono text-slate-700">{usr.pin_akses}</td>
+                          <td className="px-5 py-3.5 text-center space-x-2">
+                            <button
+                              onClick={() => handleEditUserClick(usr)}
+                              className="text-amber-600 hover:text-amber-700 p-1"
+                              title="Edit pengguna"
+                            >
+                              <Pencil className="w-4 h-4 inline" />
+                            </button>
+                            <button
+                              onClick={() => handleHapusPengguna(usr.id)}
+                              className="text-rose-500 hover:text-rose-700 p-1"
+                              title="Hapus pengguna"
+                            >
+                              <Trash2 className="w-4 h-4 inline" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

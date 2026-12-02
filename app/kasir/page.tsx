@@ -1,240 +1,381 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
-import { UnitPS, ProdukStok, formatRp } from '@/lib/types';
 import {
   Gamepad2,
-  ShoppingBag,
-  LogOut,
   Play,
   Square,
-  RefreshCw,
+  Coffee,
+  Plus,
+  Trash2,
+  LogOut,
+  Receipt,
+  Clock,
+  ShoppingBag,
+  X,
 } from 'lucide-react';
 
-export default function KasirDashboard() {
-  const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'billing' | 'operasional'>('billing');
+interface UnitPS {
+  id: number;
+  nama_unit: string;
+  tipe_konsol: string;
+  tarif_per_jam: number;
+  status: 'kosong' | 'main';
+  waktu_mulai: string | null;
+  durasi_paket_jam: number;
+}
+
+interface ProdukStok {
+  id: number;
+  nama_barang: string;
+  kategori: string;
+  harga_jual: number;
+  stok: number;
+}
+
+interface PesananBilling {
+  id: number;
+  unit_id: number;
+  produk_id: number;
+  nama_barang: string;
+  jumlah: number;
+  harga_satuan: number;
+  subtotal: number;
+}
+
+const formatRp = (angka: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(angka);
+
+export default function KasirPage() {
   const [units, setUnits] = useState<UnitPS[]>([]);
   const [produk, setProduk] = useState<ProdukStok[]>([]);
-  const [now, setNow] = useState<Date | null>(null);
+  const [pesananAktif, setPesananAktif] = useState<PesananBilling[]>([]);
+  const [now, setNow] = useState<number>(0);
   const [loading, setLoading] = useState(true);
-  const [selectedPaket, setSelectedPaket] = useState<{ [key: number]: number }>({});
+  const [filterStatus, setFilterStatus] = useState<'semua' | 'kosong' | 'main'>('semua');
 
-  // Form Pengeluaran Harian
-  const [ketPengeluaran, setKetPengeluaran] = useState('');
-  const [nomPengeluaran, setNomPengeluaran] = useState('');
+  const [selectedUnitMulai, setSelectedUnitMulai] = useState<UnitPS | null>(null);
+  const [durasiPaket, setDurasiPaket] = useState<number>(0);
 
-  // Proteksi Rute & Timer Real-time
+  const [selectedUnitOrder, setSelectedUnitOrder] = useState<UnitPS | null>(null);
+  const [selectedProdukId, setSelectedProdukId] = useState<number | ''>('');
+  const [qtyOrder, setQtyOrder] = useState<number>(1);
+  const [submitting, setSubmitting] = useState(false);
+
   useEffect(() => {
-    const role = sessionStorage.getItem('ps_ops_role');
+    const role = (
+      localStorage.getItem('ipgame_role') ||
+      sessionStorage.getItem('ipgame_role') ||
+      ''
+    ).toLowerCase();
+
     if (role !== 'kasir' && role !== 'owner') {
-      router.replace('/');
-      return;
+      window.location.href = '/';
     }
-
-    const initTimer = setTimeout(() => setNow(new Date()), 0);
-    const interval = setInterval(() => setNow(new Date()), 1000);
-
-    return () => {
-      clearTimeout(initTimer);
-      clearInterval(interval);
-    };
-  }, [router]);
-
-  const fetchAllData = async () => {
-    setLoading(true);
-    try {
-      const [resUnits, resProduk] = await Promise.all([
-        supabase.from('units_ps').select('*').order('id', { ascending: true }),
-        supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
-      ]);
-      if (resUnits.data) setUnits(resUnits.data);
-      if (resProduk.data) setProduk(resProduk.data);
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, []);
 
   useEffect(() => {
-    let isMounted = true;
-    Promise.all([
-      supabase.from('units_ps').select('*').order('id', { ascending: true }),
-      supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
-    ])
-      .then(([resUnits, resProduk]) => {
-        if (!isMounted) return;
-        if (resUnits.data) setUnits(resUnits.data);
-        if (resProduk.data) setProduk(resProduk.data);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    const updateClock = () => setNow(Date.now());
+    const initTimeout = setTimeout(updateClock, 0);
+    const timer = setInterval(updateClock, 1000);
     return () => {
-      isMounted = false;
+      clearTimeout(initTimeout);
+      clearInterval(timer);
     };
   }, []);
 
-  const handleLogout = () => {
-    sessionStorage.removeItem('ps_ops_role');
-    router.replace('/');
-  };
+  const refreshData = useCallback(async () => {
+    const [resUnits, resProduk, resPesanan] = await Promise.all([
+      supabase.from('units_ps').select('*').order('id', { ascending: true }),
+      supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
+      supabase.from('pesanan_billing').select('*').order('id', { ascending: true }),
+    ]);
 
-  // Billing PS
-  const handleMulaiMain = async (unit: UnitPS) => {
-    const durasi = selectedPaket[unit.id] || 0;
+    if (resUnits.data) setUnits(resUnits.data);
+    if (resProduk.data) setProduk(resProduk.data);
+    if (resPesanan.data) setPesananAktif(resPesanan.data);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      supabase.from('units_ps').select('*').order('id', { ascending: true }),
+      supabase.from('produk_stok').select('*').order('nama_barang', { ascending: true }),
+      supabase.from('pesanan_billing').select('*').order('id', { ascending: true }),
+    ]).then(([resUnits, resProduk, resPesanan]) => {
+      if (!active) return;
+      if (resUnits.data) setUnits(resUnits.data);
+      if (resProduk.data) setProduk(resProduk.data);
+      if (resPesanan.data) setPesananAktif(resPesanan.data);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleMulaiMain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUnitMulai) return;
+    setSubmitting(true);
+
     const { error } = await supabase
       .from('units_ps')
       .update({
         status: 'main',
         waktu_mulai: new Date().toISOString(),
-        durasi_paket_jam: durasi,
+        durasi_paket_jam: durasiPaket,
       })
-      .eq('id', unit.id);
+      .eq('id', selectedUnitMulai.id);
 
-    if (error) return alert(`Gagal memulai: ${error.message}`);
-    fetchAllData();
+    setSubmitting(false);
+    if (error) {
+      alert('Gagal memulai billing: ' + error.message);
+    } else {
+      setSelectedUnitMulai(null);
+      setDurasiPaket(0);
+      refreshData();
+    }
   };
 
-  const hitungBiayaBerjalan = (unit: UnitPS) => {
-    if (!unit.waktu_mulai || !now) return { durasiTeks: '00:00:00', estimasiBiaya: 0 };
+  const handleTambahPesanan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUnitOrder || !selectedProdukId || qtyOrder < 1) return;
+
+    const itemProduk = produk.find((p) => p.id === Number(selectedProdukId));
+    if (!itemProduk) return;
+
+    if (itemProduk.stok < qtyOrder) {
+      alert(`Stok ${itemProduk.nama_barang} tidak cukup (sisa ${itemProduk.stok}).`);
+      return;
+    }
+
+    setSubmitting(true);
+    const subtotal = itemProduk.harga_jual * qtyOrder;
+
+    const existingOrder = pesananAktif.find(
+      (p) => p.unit_id === selectedUnitOrder.id && p.produk_id === itemProduk.id
+    );
+
+    let errOrder;
+    if (existingOrder) {
+      const { error } = await supabase
+        .from('pesanan_billing')
+        .update({
+          jumlah: existingOrder.jumlah + qtyOrder,
+          subtotal: existingOrder.subtotal + subtotal,
+        })
+        .eq('id', existingOrder.id);
+      errOrder = error;
+    } else {
+      const { error } = await supabase.from('pesanan_billing').insert([
+        {
+          unit_id: selectedUnitOrder.id,
+          produk_id: itemProduk.id,
+          nama_barang: itemProduk.nama_barang,
+          jumlah: qtyOrder,
+          harga_satuan: itemProduk.harga_jual,
+          subtotal,
+        },
+      ]);
+      errOrder = error;
+    }
+
+    if (errOrder) {
+      setSubmitting(false);
+      alert('Gagal mencatat pesanan: ' + errOrder.message);
+      return;
+    }
+
+    await supabase
+      .from('produk_stok')
+      .update({ stok: itemProduk.stok - qtyOrder })
+      .eq('id', itemProduk.id);
+
+    setSubmitting(false);
+    setSelectedProdukId('');
+    setQtyOrder(1);
+    refreshData();
+  };
+
+  const handleHapusItemPesanan = async (item: PesananBilling) => {
+    const prod = produk.find((p) => p.id === item.produk_id);
+    await supabase.from('pesanan_billing').delete().eq('id', item.id);
+
+    if (prod) {
+      await supabase
+        .from('produk_stok')
+        .update({ stok: prod.stok + item.jumlah })
+        .eq('id', prod.id);
+    }
+    refreshData();
+  };
+
+  const hitungBillingPS = (unit: UnitPS) => {
+    if (!unit.waktu_mulai || now === 0) return { teksDurasi: '00:00:00', biayaPS: 0 };
     const start = new Date(unit.waktu_mulai).getTime();
-    const totalDetik = Math.floor(Math.max(0, now.getTime() - start) / 1000);
+    const diffMs = Math.max(0, now - start);
+    const totalDetik = Math.floor(diffMs / 1000);
 
     const jam = Math.floor(totalDetik / 3600);
     const menit = Math.floor((totalDetik % 3600) / 60);
     const detik = totalDetik % 60;
-    const durasiTeks = `${String(jam).padStart(2, '0')}:${String(menit).padStart(
-      2,
-      '0'
-    )}:${String(detik).padStart(2, '0')}`;
+    const teksDurasi = `${String(jam).padStart(2, '0')}:${String(menit).padStart(2, '0')}:${String(
+      detik
+    ).padStart(2, '0')}`;
 
-    let estimasiBiaya = 0;
+    let biayaPS = 0;
     if (unit.durasi_paket_jam > 0) {
-      estimasiBiaya = unit.durasi_paket_jam * unit.tarif_per_jam;
+      biayaPS = unit.durasi_paket_jam * unit.tarif_per_jam;
     } else {
-      const menitBerjalan = Math.max(15, Math.ceil(totalDetik / 60));
-      estimasiBiaya = Math.ceil(Math.round((menitBerjalan / 60) * unit.tarif_per_jam) / 500) * 500;
+      const rawBiaya = (diffMs / 3600000) * unit.tarif_per_jam;
+      biayaPS = Math.max(1000, Math.ceil(rawBiaya / 500) * 500);
     }
-    return { durasiTeks, estimasiBiaya };
+
+    return { teksDurasi, biayaPS };
   };
 
-  const handleSelesaiMain = async (unit: UnitPS) => {
-    const { durasiTeks, estimasiBiaya } = hitungBiayaBerjalan(unit);
-    if (
-      !window.confirm(
-        `Selesaikan ${unit.nama_unit} (${unit.tipe_konsol})?\nDurasi: ${durasiTeks}\nTotal Tagihan: ${formatRp(estimasiBiaya)}`
-      )
-    )
-      return;
+  const handleSelesaiBayar = async (unit: UnitPS) => {
+    const { teksDurasi, biayaPS } = hitungBillingPS(unit);
+    const daftarOrder = pesananAktif.filter((p) => p.unit_id === unit.id);
+    const totalFnB = daftarOrder.reduce((acc, item) => acc + item.subtotal, 0);
+    const grandTotal = biayaPS + totalFnB;
 
-    const { error: errTrx } = await supabase.from('transaksi_keuangan').insert({
-      jenis: 'pemasukan_ps',
-      keterangan: `Sewa ${unit.nama_unit} (${unit.tipe_konsol}) - ${
-        unit.durasi_paket_jam > 0 ? `Paket ${unit.durasi_paket_jam} Jam` : `Open (${durasiTeks})`
-      }`,
-      nominal: estimasiBiaya,
-    });
-    if (errTrx) return alert(`Gagal mencatat transaksi: ${errTrx.message}`);
+    const rincianFnBText =
+      daftarOrder.length > 0
+        ? daftarOrder
+            .map((o) => `- ${o.nama_barang} (${o.jumlah}x): ${formatRp(o.subtotal)}`)
+            .join('\n')
+        : '- Tidak ada pesanan F&B';
 
+    const konfirmasi = confirm(
+      `=== STRUK PEMBAYARAN ${unit.nama_unit} ===\n` +
+        `Konsol: ${unit.tipe_konsol} (${
+          unit.durasi_paket_jam > 0 ? `Paket ${unit.durasi_paket_jam} Jam` : `Open Billing ${teksDurasi}`
+        })\n` +
+        `Biaya Rental PS: ${formatRp(biayaPS)}\n\n` +
+        `Pesanan Makanan/Minuman:\n${rincianFnBText}\n` +
+        `Subtotal F&B: ${formatRp(totalFnB)}\n\n` +
+        `TOTAL BAYAR: ${formatRp(grandTotal)}\n\n` +
+        `Konfirmasi pelunasan dan kosongkan unit?`
+    );
+
+    if (!konfirmasi) return;
+
+    await supabase.from('transaksi_keuangan').insert([
+      {
+        unit_id: unit.id,
+        jenis: 'pemasukan_ps',
+        keterangan: `Sewa ${unit.nama_unit} (${unit.tipe_konsol}) - ${
+          unit.durasi_paket_jam > 0 ? `Paket ${unit.durasi_paket_jam} Jam` : teksDurasi
+        }`,
+        nominal: biayaPS,
+      },
+    ]);
+
+    if (daftarOrder.length > 0 && totalFnB > 0) {
+      const ringkasanItem = daftarOrder.map((o) => `${o.nama_barang} x${o.jumlah}`).join(', ');
+      await supabase.from('transaksi_keuangan').insert([
+        {
+          unit_id: unit.id,
+          jenis: 'pemasukan_fnb',
+          keterangan: `Order Billing ${unit.nama_unit}: ${ringkasanItem}`,
+          nominal: totalFnB,
+        },
+      ]);
+    }
+
+    await supabase.from('pesanan_billing').delete().eq('unit_id', unit.id);
     await supabase
       .from('units_ps')
       .update({ status: 'kosong', waktu_mulai: null, durasi_paket_jam: 0 })
       .eq('id', unit.id);
 
-    fetchAllData();
+    refreshData();
   };
 
-  // Penjualan F&B & Pengeluaran
-  const handleJualProduk = async (item: ProdukStok) => {
-    if (item.stok <= 0) return alert('Stok habis!');
-
-    const [resStok, resTrx] = await Promise.all([
-      supabase.from('produk_stok').update({ stok: item.stok - 1 }).eq('id', item.id),
-      supabase.from('transaksi_keuangan').insert({
-        jenis: 'pemasukan_fnb',
-        keterangan: `Penjualan ${item.nama_barang} (1x)`,
-        nominal: item.harga_jual,
-      }),
-    ]);
-
-    if (resStok.error || resTrx.error) {
-      return alert(`Gagal memproses penjualan: ${resStok.error?.message || resTrx.error?.message}`);
-    }
-    fetchAllData();
+  const handleLogout = () => {
+    localStorage.removeItem('ipgame_role');
+    localStorage.removeItem('ipgame_name');
+    sessionStorage.clear();
+    window.location.href = '/';
   };
 
-  const handleCatatPengeluaran = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ketPengeluaran || !nomPengeluaran) return;
+  const filteredUnits = units.filter((u) =>
+    filterStatus === 'semua' ? true : u.status === filterStatus
+  );
 
-    const { error } = await supabase.from('transaksi_keuangan').insert({
-      jenis: 'pengeluaran',
-      keterangan: ketPengeluaran,
-      nominal: parseInt(nomPengeluaran),
-    });
-
-    if (error) return alert(`Gagal menyimpan pengeluaran: ${error.message}`);
-
-    setKetPengeluaran('');
-    setNomPengeluaran('');
-    alert('Pengeluaran harian berhasil dicatat!');
-  };
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-700 flex items-center justify-center font-medium">
+        Memuat panel kasir & billing...
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
-      <header className="bg-slate-900 border-b border-slate-800 sticky top-0 z-10">
-        <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Navbar Sticky */}
+      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200 px-4 md:px-8 py-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="bg-emerald-600 p-2.5 rounded-xl">
+            <div className="p-2.5 bg-indigo-600 rounded-xl shadow-sm">
               <Gamepad2 className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-lg leading-tight">Portal Kasir</h1>
-                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400">
-                  Operasional Harian
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">IP Game Rental</p>
+              <h1 className="text-lg md:text-xl font-bold text-slate-900">
+                IP Game Rental Playstation — Kasir Billing
+              </h1>
+              <p className="text-xs text-slate-500">
+                Kelola waktu bermain & pesanan F&B pelanggan
+              </p>
             </div>
           </div>
 
-          <nav className="flex bg-slate-800 p-1 rounded-xl gap-1">
-            <button
-              onClick={() => setActiveTab('billing')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                activeTab === 'billing'
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Gamepad2 className="w-4 h-4" /> Billing PS
-            </button>
-            <button
-              onClick={() => setActiveTab('operasional')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                activeTab === 'operasional'
-                  ? 'bg-emerald-600 text-white'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <ShoppingBag className="w-4 h-4" /> Jual F&B & Pengeluaran
-            </button>
-          </nav>
+          <div className="flex items-center gap-3">
+            {/* Filter Cepat Status Unit */}
+            <div className="hidden sm:flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+              <button
+                onClick={() => setFilterStatus('semua')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  filterStatus === 'semua'
+                    ? 'bg-white text-slate-900 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Semua ({units.length})
+              </button>
+              <button
+                onClick={() => setFilterStatus('main')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  filterStatus === 'main'
+                    ? 'bg-white text-emerald-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Main ({units.filter((u) => u.status === 'main').length})
+              </button>
+              <button
+                onClick={() => setFilterStatus('kosong')}
+                className={`px-3 py-1.5 rounded-lg transition ${
+                  filterStatus === 'kosong'
+                    ? 'bg-white text-indigo-600 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Kosong ({units.filter((u) => u.status === 'kosong').length})
+              </button>
+            </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={fetchAllData}
-              className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-300"
-              title="Segarkan Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
             <button
               onClick={handleLogout}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-rose-950 hover:text-rose-400 rounded-lg text-xs font-medium text-slate-300 transition"
+              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 hover:border-rose-300 hover:bg-rose-50 text-slate-700 hover:text-rose-600 rounded-xl text-sm font-medium transition"
             >
               <LogOut className="w-4 h-4" /> Keluar
             </button>
@@ -242,206 +383,340 @@ export default function KasirDashboard() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 py-6">
-        {activeTab === 'billing' && (
-          <div>
-            <div className="mb-6 flex justify-between items-center">
-              <h2 className="text-xl font-bold">Status Unit PlayStation</h2>
-              <span className="text-sm text-slate-400">
-                Aktif: {units.filter((u) => u.status === 'main').length} / {units.length} Unit
-              </span>
-            </div>
+      {/* Grid Unit Billing */}
+      <main className="max-w-7xl mx-auto p-4 md:p-8 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {filteredUnits.map((unit) => {
+          const isMain = unit.status === 'main';
+          const { teksDurasi, biayaPS } = hitungBillingPS(unit);
+          const pesananUnit = pesananAktif.filter((p) => p.unit_id === unit.id);
+          const totalFnB = pesananUnit.reduce((sum, p) => sum + p.subtotal, 0);
+          const totalSementara = biayaPS + totalFnB;
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              {units.map((unit) => {
-                const { durasiTeks, estimasiBiaya } = hitungBiayaBerjalan(unit);
-                const isMain = unit.status === 'main';
-
-                return (
-                  <div
-                    key={unit.id}
-                    className={`rounded-2xl p-5 border transition ${
+          return (
+            <div
+              key={unit.id}
+              className={`rounded-2xl border p-5 flex flex-col justify-between transition-all ${
+                isMain
+                  ? 'bg-white border-emerald-400 shadow-lg shadow-emerald-100/70 ring-1 ring-emerald-400/30'
+                  : 'bg-white border-slate-200 shadow-sm hover:shadow-md'
+              }`}
+            >
+              <div>
+                <div className="flex items-start justify-between mb-4">
+                  <div>
+                    <span className="inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-[11px] font-bold uppercase tracking-wider text-indigo-600 mb-1">
+                      Billing #{unit.id}
+                    </span>
+                    <h2 className="text-2xl font-bold text-slate-900">{unit.nama_unit}</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {unit.tipe_konsol} •{' '}
+                      <span className="font-semibold text-slate-700">
+                        {formatRp(unit.tarif_per_jam)}/jam
+                      </span>
+                    </p>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-bold ${
                       isMain
-                        ? 'bg-slate-900 border-emerald-500/60 shadow-lg shadow-emerald-950/20'
-                        : 'bg-slate-900/60 border-slate-800'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-slate-100 text-slate-600'
                     }`}
                   >
-                    <div className="flex justify-between items-start mb-3">
-                      <div>
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-800 text-indigo-400">
-                          {unit.tipe_konsol}
-                        </span>
-                        <h3 className="text-xl font-bold mt-2">{unit.nama_unit}</h3>
+                    {isMain ? '● SEDANG MAIN' : 'KOSONG'}
+                  </span>
+                </div>
+
+                {isMain ? (
+                  <div className="space-y-4">
+                    {/* Box Timer */}
+                    <div className="bg-emerald-50/70 rounded-xl p-3.5 border border-emerald-200/80 flex items-center justify-between">
+                      <div className="flex items-center gap-2 text-emerald-900">
+                        <Clock className="w-4 h-4 text-emerald-600" />
+                        <span className="font-mono text-lg font-bold">{teksDurasi}</span>
                       </div>
-                      <span
-                        className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                          isMain
-                            ? 'bg-emerald-500/20 text-emerald-400'
-                            : 'bg-slate-800 text-slate-400'
-                        }`}
-                      >
-                        {isMain ? 'SEDANG MAIN' : 'KOSONG'}
-                      </span>
+                      <div className="text-right">
+                        <p className="text-[11px] font-medium text-emerald-700">
+                          {unit.durasi_paket_jam > 0
+                            ? `Paket ${unit.durasi_paket_jam} Jam`
+                            : 'Open Billing'}
+                        </p>
+                        <p className="text-sm font-bold text-emerald-700">{formatRp(biayaPS)}</p>
+                      </div>
                     </div>
 
-                    <p className="text-sm text-slate-400 mb-4">
-                      Tarif: {formatRp(unit.tarif_per_jam)} / jam
-                    </p>
-
-                    {isMain ? (
-                      <div className="space-y-4">
-                        <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center">
-                          <p className="text-xs text-slate-400">
-                            {unit.durasi_paket_jam > 0
-                              ? `Paket ${unit.durasi_paket_jam} Jam`
-                              : 'Open Billing'}
-                          </p>
-                          <p className="text-2xl font-mono font-bold text-emerald-400 my-1">
-                            {durasiTeks}
-                          </p>
-                          <p className="text-sm font-semibold text-white">
-                            Tagihan: {formatRp(estimasiBiaya)}
-                          </p>
-                        </div>
-
+                    {/* Daftar Pesanan F&B */}
+                    <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80">
+                      <div className="flex items-center justify-between mb-2.5">
+                        <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                          <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+                          Pesanan F&B ({pesananUnit.length})
+                        </span>
                         <button
-                          onClick={() => handleSelesaiMain(unit)}
-                          className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition"
+                          onClick={() => {
+                            setSelectedUnitOrder(unit);
+                            setSelectedProdukId('');
+                            setQtyOrder(1);
+                          }}
+                          className="text-xs bg-amber-100 hover:bg-amber-200 text-amber-800 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition"
                         >
-                          <Square className="w-4 h-4 fill-current" /> Selesai & Bayar
+                          <Plus className="w-3.5 h-3.5" /> Tambah Order
                         </button>
                       </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <select
-                          value={selectedPaket[unit.id] || 0}
-                          onChange={(e) =>
-                            setSelectedPaket({
-                              ...selectedPaket,
-                              [unit.id]: parseInt(e.target.value),
-                            })
-                          }
-                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white"
-                        >
-                          <option value={0}>Open Billing (Bebas)</option>
-                          <option value={1}>Paket 1 Jam ({formatRp(unit.tarif_per_jam)})</option>
-                          <option value={2}>Paket 2 Jam ({formatRp(unit.tarif_per_jam * 2)})</option>
-                          <option value={3}>Paket 3 Jam ({formatRp(unit.tarif_per_jam * 3)})</option>
-                          <option value={5}>Paket 5 Jam ({formatRp(unit.tarif_per_jam * 5)})</option>
-                        </select>
 
-                        <button
-                          onClick={() => handleMulaiMain(unit)}
-                          className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl flex items-center justify-center gap-2 transition"
-                        >
-                          <Play className="w-4 h-4 fill-current" /> Mulai Main
-                        </button>
-                      </div>
-                    )}
+                      {pesananUnit.length === 0 ? (
+                        <p className="text-xs text-slate-400 italic py-2 text-center">
+                          Belum ada pesanan makanan/minuman
+                        </p>
+                      ) : (
+                        <ul className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                          {pesananUnit.map((item) => (
+                            <li
+                              key={item.id}
+                              className="flex items-center justify-between text-xs bg-white border border-slate-200/70 px-2.5 py-1.5 rounded-lg"
+                            >
+                              <div>
+                                <span className="font-semibold text-slate-800">{item.nama_barang}</span>
+                                <span className="text-slate-500 ml-1.5">x{item.jumlah}</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-amber-700 font-semibold">
+                                  {formatRp(item.subtotal)}
+                                </span>
+                                <button
+                                  onClick={() => handleHapusItemPesanan(item)}
+                                  title="Batalkan item ini"
+                                  className="text-slate-400 hover:text-rose-600 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* Total Tagihan Sementara */}
+                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-100">
+                      <span className="text-xs font-medium text-slate-500">
+                        Total Tagihan Sementara:
+                      </span>
+                      <span className="text-lg font-extrabold text-slate-900">
+                        {formatRp(totalSementara)}
+                      </span>
+                    </div>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'operasional' && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
-              <h2 className="text-lg font-bold mb-1">Kasir Makanan & Minuman</h2>
-              <p className="text-xs text-slate-400 mb-4">
-                Daftar menu & stok dikelola oleh Owner. Klik tombol Terjual saat ada transaksi.
-              </p>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-slate-800 text-slate-400">
-                    <tr>
-                      <th className="pb-3">Nama Barang</th>
-                      <th className="pb-3">Harga</th>
-                      <th className="pb-3">Sisa Stok</th>
-                      <th className="pb-3 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    {produk.map((item) => (
-                      <tr key={item.id}>
-                        <td className="py-3 font-medium">{item.nama_barang}</td>
-                        <td className="py-3 text-slate-300">{formatRp(item.harga_jual)}</td>
-                        <td className="py-3">
-                          <span
-                            className={`font-bold px-2.5 py-0.5 rounded-full text-xs ${
-                              item.stok <= 0
-                                ? 'bg-rose-500/20 text-rose-400'
-                                : item.stok <= 5
-                                ? 'bg-amber-500/20 text-amber-400'
-                                : 'bg-emerald-500/20 text-emerald-400'
-                            }`}
-                          >
-                            {item.stok} pcs
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            onClick={() => handleJualProduk(item)}
-                            disabled={item.stok <= 0}
-                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-xs font-semibold rounded-lg transition"
-                          >
-                            {item.stok > 0 ? '+ Terjual (1x)' : 'Stok Habis'}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                ) : (
+                  <div className="py-12 text-center bg-slate-50/70 rounded-xl border border-dashed border-slate-200 text-slate-400 text-xs">
+                    Unit siap digunakan untuk pelanggan baru
+                  </div>
+                )}
               </div>
+
+              <div className="mt-5 pt-3 border-t border-slate-100">
+                {!isMain ? (
+                  <button
+                    onClick={() => {
+                      setSelectedUnitMulai(unit);
+                      setDurasiPaket(0);
+                    }}
+                    className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl flex items-center justify-center gap-2 shadow-sm transition"
+                  >
+                    <Play className="w-4 h-4" /> Mulai Main
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      onClick={() => {
+                        setSelectedUnitOrder(unit);
+                        setSelectedProdukId('');
+                        setQtyOrder(1);
+                      }}
+                      className="py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition"
+                    >
+                      <Coffee className="w-4 h-4" /> Input F&B
+                    </button>
+                    <button
+                      onClick={() => handleSelesaiBayar(unit)}
+                      className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition"
+                    >
+                      <Square className="w-4 h-4" /> Stop & Bayar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </main>
+
+      {/* Modal Mulai Main */}
+      {selectedUnitMulai && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <form
+            onSubmit={handleMulaiMain}
+            className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-6 w-full max-w-md space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">
+                Mulai Billing — {selectedUnitMulai.nama_unit}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setSelectedUnitMulai(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
             <div>
-              <form
-                onSubmit={handleCatatPengeluaran}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4"
+              <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                Pilih Mode Waktu Bermain
+              </label>
+              <select
+                value={durasiPaket}
+                onChange={(e) => setDurasiPaket(Number(e.target.value))}
+                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
               >
-                <h2 className="text-lg font-bold text-rose-400">Catat Pengeluaran Harian</h2>
-                <p className="text-xs text-slate-400">
-                  Input pengeluaran harian seperti beli token listrik, galon air, atau servis stik.
-                </p>
+                <option value={0}>Open Billing (Hitung Berjalan)</option>
+                <option value={1}>Paket 1 Jam ({formatRp(selectedUnitMulai.tarif_per_jam)})</option>
+                <option value={2}>Paket 2 Jam ({formatRp(selectedUnitMulai.tarif_per_jam * 2)})</option>
+                <option value={3}>Paket 3 Jam ({formatRp(selectedUnitMulai.tarif_per_jam * 3)})</option>
+                <option value={4}>Paket 4 Jam ({formatRp(selectedUnitMulai.tarif_per_jam * 4)})</option>
+                <option value={5}>Paket 5 Jam ({formatRp(selectedUnitMulai.tarif_per_jam * 5)})</option>
+                <option value={6}>Paket 6 Jam ({formatRp(selectedUnitMulai.tarif_per_jam * 6)})</option>
+              </select>
+            </div>
 
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Keterangan Pengeluaran</label>
-                  <input
-                    type="text"
-                    placeholder="Contoh: Beli Token Listrik / Galon"
-                    value={ketPengeluaran}
-                    onChange={(e) => setKetPengeluaran(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                    required
-                  />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSelectedUnitMulai(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-sm font-medium"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm"
+              >
+                {submitting ? 'Memproses...' : 'Mulai Sekarang'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Input F&B per Nomor Billing */}
+      {selectedUnitOrder && (
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+          <div className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-6 w-full max-w-md space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-amber-100 rounded-lg">
+                  <Receipt className="w-5 h-5 text-amber-600" />
                 </div>
-
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Nominal (Rp)</label>
-                  <input
-                    type="number"
-                    placeholder="Contoh: 50000"
-                    value={nomPengeluaran}
-                    onChange={(e) => setNomPengeluaran(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm"
-                    required
-                  />
+                  <h3 className="text-base font-bold text-slate-900">
+                    Input Pesanan — {selectedUnitOrder.nama_unit}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Billing #{selectedUnitOrder.id} ({selectedUnitOrder.tipe_konsol})
+                  </p>
                 </div>
+              </div>
+              <button
+                onClick={() => setSelectedUnitOrder(null)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
-                <button
-                  type="submit"
-                  className="w-full py-2.5 bg-rose-600 hover:bg-rose-500 text-white font-semibold rounded-xl text-sm transition"
+            <form onSubmit={handleTambahPesanan} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Pilih Makanan / Minuman
+                </label>
+                <select
+                  required
+                  value={selectedProdukId}
+                  onChange={(e) => setSelectedProdukId(Number(e.target.value))}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
                 >
-                  Simpan Pengeluaran
-                </button>
-              </form>
+                  <option value="">-- Pilih Produk --</option>
+                  {produk.map((item) => (
+                    <option key={item.id} value={item.id} disabled={item.stok <= 0}>
+                      [{item.kategori}] {item.nama_barang} — {formatRp(item.harga_jual)} (Stok:{' '}
+                      {item.stok})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Jumlah Pesanan
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  required
+                  value={qtyOrder}
+                  onChange={(e) => setQtyOrder(Number(e.target.value))}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={submitting || !selectedProdukId}
+                className="w-full py-2.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-semibold rounded-xl text-sm shadow-sm transition"
+              >
+                {submitting ? 'Menyimpan...' : '+ Tambahkan ke Tagihan Billing Ini'}
+              </button>
+            </form>
+
+            <div className="pt-3 border-t border-slate-100">
+              <p className="text-xs font-bold text-slate-600 mb-2">
+                Tagihan F&B Aktif di {selectedUnitOrder.nama_unit}:
+              </p>
+              {pesananAktif.filter((p) => p.unit_id === selectedUnitOrder.id).length === 0 ? (
+                <p className="text-xs text-slate-400 italic">Belum ada item.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {pesananAktif
+                    .filter((p) => p.unit_id === selectedUnitOrder.id)
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between text-xs bg-slate-50 border border-slate-200 px-3 py-2 rounded-lg"
+                      >
+                        <span className="text-slate-800">
+                          {item.nama_barang} <b>x{item.jumlah}</b>
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="text-amber-700 font-semibold">
+                            {formatRp(item.subtotal)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleHapusItemPesanan(item)}
+                            className="text-rose-500 hover:text-rose-700"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
     </div>
   );
 }
