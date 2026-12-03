@@ -135,7 +135,7 @@ export default function KasirPage() {
                 <Gamepad2 className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h1 className="text-base font-bold text-slate-900 leading-tight">IP Game Rental</h1>
+                <h1 className="text-base font-bold text-slate-900 leading-tight">IP Game</h1>
                 <span className="text-[11px] font-semibold text-indigo-600">Panel Kasir</span>
               </div>
             </div>
@@ -217,7 +217,7 @@ export default function KasirPage() {
             </h2>
           </div>
           <span className="text-xs font-medium text-slate-500 hidden sm:inline">
-            IP Game Rental • Operasional Kasir
+            IP Game • Operasional Kasir
           </span>
         </header>
 

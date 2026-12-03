@@ -105,8 +105,7 @@ export default function PersetujuanBelanja({
             Hasil Pelaporan & Persetujuan Belanja Kasir
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Menyetujui pengajuan akan otomatis menambah stok barang terdaftar dan mencatat biaya ke
-            pengeluaran.
+            Menyetujui pengajuan otomatis menambah stok barang dan mencatat pengeluaran.
           </p>
         </div>
         <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">

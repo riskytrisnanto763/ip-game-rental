@@ -168,7 +168,7 @@ export default function OwnerPage() {
                 <ShieldCheck className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h1 className="text-base font-bold text-slate-900 leading-tight">IP Game Rental</h1>
+                <h1 className="text-base font-bold text-slate-900 leading-tight">IP Game</h1>
                 <span className="text-[11px] font-semibold text-emerald-600">Dashboard Owner</span>
               </div>
             </div>
@@ -256,7 +256,7 @@ export default function OwnerPage() {
             </h2>
           </div>
           <span className="text-xs font-medium text-slate-500 hidden sm:inline">
-            IP Game Rental • Manajemen Owner
+            IP Game • Manajemen Owner
           </span>
         </header>
 

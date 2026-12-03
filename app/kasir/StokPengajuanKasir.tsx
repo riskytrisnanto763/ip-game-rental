@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { ProdukStok } from './BillingGrid';
-import { Package, ClipboardList, Send } from 'lucide-react';
+import { Package, ClipboardList, Send, Search, X, ChevronDown, PlusCircle } from 'lucide-react';
 
 export interface PengajuanBelanja {
   id: number;
@@ -37,6 +37,9 @@ export default function StokPengajuanKasir({
   onRefresh,
 }: StokPengajuanKasirProps) {
   const [ajukanProdukId, setAjukanProdukId] = useState<string>('custom');
+  const [searchProdukQuery, setSearchProdukQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+
   const [ajukanNama, setAjukanNama] = useState('');
   const [ajukanKategori, setAjukanKategori] = useState<'Food' | 'Drink'>('Food');
   const [ajukanJumlah, setAjukanJumlah] = useState<number>(10);
@@ -46,12 +49,16 @@ export default function StokPengajuanKasir({
 
   const handlePilihProdukAjukan = (val: string) => {
     setAjukanProdukId(val);
+    setDropdownOpen(false);
+
     if (val === 'custom') {
+      setSearchProdukQuery('');
       setAjukanNama('');
       setAjukanKategori('Food');
     } else {
       const prod = produk.find((p) => p.id === Number(val));
       if (prod) {
+        setSearchProdukQuery(prod.nama_barang);
         setAjukanNama(prod.nama_barang);
         setAjukanKategori(prod.kategori.toLowerCase() === 'drink' ? 'Drink' : 'Food');
       }
@@ -60,6 +67,8 @@ export default function StokPengajuanKasir({
 
   const handleQuickAjukan = (prod: ProdukStok) => {
     setAjukanProdukId(String(prod.id));
+    setSearchProdukQuery(prod.nama_barang);
+    setDropdownOpen(false);
     setAjukanNama(prod.nama_barang);
     setAjukanKategori(prod.kategori.toLowerCase() === 'drink' ? 'Drink' : 'Food');
     setAjukanJumlah(15);
@@ -92,6 +101,8 @@ export default function StokPengajuanKasir({
       alert('Gagal mengirim pengajuan: ' + error.message);
     } else {
       setAjukanProdukId('custom');
+      setSearchProdukQuery('');
+      setDropdownOpen(false);
       setAjukanNama('');
       setAjukanKategori('Food');
       setAjukanJumlah(10);
@@ -101,9 +112,19 @@ export default function StokPengajuanKasir({
     }
   };
 
+  const filteredProdukDropdown = produk.filter((p) => {
+    const q = searchProdukQuery.toLowerCase().trim();
+    if (!q) return true;
+    return p.nama_barang.toLowerCase().includes(q) || p.kategori.toLowerCase().includes(q);
+  });
+
+  const selectedProdukObj =
+    ajukanProdukId !== 'custom' ? produk.find((p) => p.id === Number(ajukanProdukId)) : null;
+
   return (
     <div className="space-y-8">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Kiri: Sisa Stok F&B */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
           <div className="p-5 border-b border-slate-100 flex items-center gap-2.5">
             <div className="p-2 bg-amber-50 rounded-lg">
@@ -176,6 +197,7 @@ export default function StokPengajuanKasir({
           </div>
         </div>
 
+        {/* Kanan: Form Pengajuan Belanja dengan Searchable Dropdown */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl shadow-xs p-5 h-fit">
           <div className="flex items-center gap-2.5 pb-4 mb-4 border-b border-slate-100">
             <div className="p-2 bg-indigo-50 rounded-lg">
@@ -188,22 +210,136 @@ export default function StokPengajuanKasir({
           </div>
 
           <form onSubmit={handleKirimPengajuan} className="space-y-4">
-            <div>
+            {/* Searchable Dropdown Pilih Produk / Barang Baru */}
+            <div className="relative">
               <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                Pilih Produk Terdaftar (atau Barang Baru)
+                Cari Produk Terdaftar (atau Ajukan Barang Baru)
               </label>
-              <select
-                value={ajukanProdukId}
-                onChange={(e) => handlePilihProdukAjukan(e.target.value)}
-                className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="custom">-- Ajukan Barang Baru / Manual --</option>
-                {produk.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.nama_barang} (Sisa Stok: {p.stok})
-                  </option>
-                ))}
-              </select>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Ketik nama produk atau klik untuk memilih..."
+                  value={searchProdukQuery}
+                  onFocus={() => setDropdownOpen(true)}
+                  onChange={(e) => {
+                    setSearchProdukQuery(e.target.value);
+                    setAjukanProdukId('custom');
+                    setDropdownOpen(true);
+                  }}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-16 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-indigo-500 focus:outline-none"
+                />
+
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                  {(searchProdukQuery || ajukanProdukId !== 'custom') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchProdukQuery('');
+                        setAjukanProdukId('custom');
+                        setAjukanNama('');
+                        setDropdownOpen(true);
+                      }}
+                      className="p-1 text-slate-400 hover:text-slate-700"
+                      title="Reset pilihan"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDropdownOpen((prev) => !prev)}
+                    className="p-1 text-slate-400 hover:text-slate-700"
+                  >
+                    <ChevronDown className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Badge status pilihan saat ini */}
+              {!dropdownOpen && (
+                <div className="mt-1.5 px-3 py-1.5 bg-indigo-50/70 border border-indigo-200/80 rounded-lg text-xs text-indigo-900 flex items-center justify-between">
+                  {selectedProdukObj ? (
+                    <>
+                      <span>
+                        Restock Produk: <b>{selectedProdukObj.nama_barang}</b>
+                      </span>
+                      <span className="font-semibold">Sisa Stok: {selectedProdukObj.stok}</span>
+                    </>
+                  ) : (
+                    <span className="text-slate-600">
+                      Mode: <b>Barang Baru / Input Manual</b>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* Daftar hasil pencarian dropdown */}
+              {dropdownOpen && (
+                <div className="mt-1.5 max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100 z-20">
+                  {/* Opsi Barang Baru / Manual */}
+                  <button
+                    type="button"
+                    onClick={() => handlePilihProdukAjukan('custom')}
+                    className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center gap-2 transition ${
+                      ajukanProdukId === 'custom'
+                        ? 'bg-indigo-50 text-indigo-800 font-bold'
+                        : 'hover:bg-slate-50 text-indigo-600 font-semibold'
+                    }`}
+                  >
+                    <PlusCircle className="w-4 h-4 shrink-0" />
+                    <span>-- Ajukan Barang Baru / Manual --</span>
+                  </button>
+
+                  {filteredProdukDropdown.length === 0 ? (
+                    <div className="px-3.5 py-4 text-xs text-slate-400 text-center">
+                      Produk &ldquo;{searchProdukQuery}&rdquo; tidak ada di daftar. Anda tetap bisa
+                      mengajukannya sebagai <b>Barang Baru</b> di kolom Nama Barang di bawah.
+                    </div>
+                  ) : (
+                    filteredProdukDropdown.map((p) => {
+                      const isSelected = ajukanProdukId === String(p.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handlePilihProdukAjukan(String(p.id))}
+                          className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between transition ${
+                            isSelected
+                              ? 'bg-indigo-50 text-indigo-900 font-semibold'
+                              : 'hover:bg-slate-50 text-slate-800'
+                          }`}
+                        >
+                          <div>
+                            <span
+                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold mr-1.5 ${
+                                p.kategori.toLowerCase() === 'drink'
+                                  ? 'bg-sky-50 text-sky-700'
+                                  : 'bg-orange-50 text-orange-700'
+                              }`}
+                            >
+                              {p.kategori}
+                            </span>
+                            <span className="font-semibold">{p.nama_barang}</span>
+                          </div>
+                          <span
+                            className={`shrink-0 ml-2 font-semibold ${
+                              p.stok === 0
+                                ? 'text-rose-600'
+                                : p.stok <= 5
+                                ? 'text-amber-600'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            Sisa: {p.stok} pcs
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
 
             <div>
@@ -287,6 +423,7 @@ export default function StokPengajuanKasir({
         </div>
       </div>
 
+      {/* Riwayat Pengajuan */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
         <div className="p-5 border-b border-slate-100">
           <h3 className="text-base font-bold text-slate-900">Riwayat & Status Persetujuan Owner</h3>

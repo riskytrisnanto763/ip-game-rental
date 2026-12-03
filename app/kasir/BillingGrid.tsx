@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Clock,
   Edit3,
+  Search,
+  ChevronDown,
 } from 'lucide-react';
 
 export interface UnitPS {
@@ -75,8 +77,18 @@ export default function BillingGrid({
 
   const [selectedUnitOrder, setSelectedUnitOrder] = useState<UnitPS | null>(null);
   const [selectedProdukId, setSelectedProdukId] = useState<number | ''>('');
+  const [searchProdukQuery, setSearchProdukQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [qtyOrder, setQtyOrder] = useState<number>(1);
   const [submitting, setSubmitting] = useState(false);
+
+  const openOrderModal = (unit: UnitPS) => {
+    setSelectedUnitOrder(unit);
+    setSelectedProdukId('');
+    setSearchProdukQuery('');
+    setDropdownOpen(false);
+    setQtyOrder(1);
+  };
 
   const handleSimpanDurasiBilling = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -153,6 +165,8 @@ export default function BillingGrid({
 
     setSubmitting(false);
     setSelectedProdukId('');
+    setSearchProdukQuery('');
+    setDropdownOpen(false);
     setQtyOrder(1);
     onRefresh();
   };
@@ -229,6 +243,16 @@ export default function BillingGrid({
   const filteredUnits = units.filter((u) =>
     filterStatus === 'semua' ? true : u.status === filterStatus
   );
+
+  const filteredProdukDropdown = produk.filter((item) => {
+    const q = searchProdukQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      item.nama_barang.toLowerCase().includes(q) || item.kategori.toLowerCase().includes(q)
+    );
+  });
+
+  const selectedProdukObj = produk.find((p) => p.id === Number(selectedProdukId));
 
   return (
     <div className="space-y-6">
@@ -351,11 +375,7 @@ export default function BillingGrid({
                           Pesanan F&B ({pesananUnit.length})
                         </span>
                         <button
-                          onClick={() => {
-                            setSelectedUnitOrder(unit);
-                            setSelectedProdukId('');
-                            setQtyOrder(1);
-                          }}
+                          onClick={() => openOrderModal(unit)}
                           className="text-xs bg-amber-100 hover:bg-amber-200 text-amber-800 px-2.5 py-1 rounded-lg font-semibold flex items-center gap-1 transition"
                         >
                           <Plus className="w-3.5 h-3.5" /> Tambah Order
@@ -430,11 +450,7 @@ export default function BillingGrid({
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
                     <button
-                      onClick={() => {
-                        setSelectedUnitOrder(unit);
-                        setSelectedProdukId('');
-                        setQtyOrder(1);
-                      }}
+                      onClick={() => openOrderModal(unit)}
                       className="py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-semibold rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition"
                     >
                       <Coffee className="w-4 h-4" /> Input F&B
@@ -453,6 +469,7 @@ export default function BillingGrid({
         })}
       </div>
 
+      {/* Modal Input / Ubah Durasi Jam Billing */}
       {selectedUnitDurasi && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <form
@@ -541,6 +558,7 @@ export default function BillingGrid({
         </div>
       )}
 
+      {/* Modal Input F&B dengan Searchable Dropdown */}
       {selectedUnitOrder && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-slate-200 shadow-2xl rounded-2xl p-6 w-full max-w-md space-y-4">
@@ -568,24 +586,122 @@ export default function BillingGrid({
             </div>
 
             <form onSubmit={handleTambahPesanan} className="space-y-4">
-              <div>
+              {/* Searchable Dropdown Produk */}
+              <div className="relative">
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                  Pilih Makanan / Minuman
+                  Cari & Pilih Makanan / Minuman
                 </label>
-                <select
-                  required
-                  value={selectedProdukId}
-                  onChange={(e) => setSelectedProdukId(Number(e.target.value))}
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
-                >
-                  <option value="">-- Pilih Produk --</option>
-                  {produk.map((item) => (
-                    <option key={item.id} value={item.id} disabled={item.stok <= 0}>
-                      [{item.kategori}] {item.nama_barang} — {formatRp(item.harga_jual)} (Stok:{' '}
-                      {item.stok})
-                    </option>
-                  ))}
-                </select>
+
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    placeholder="Ketik nama makanan/minuman untuk mencari..."
+                    value={searchProdukQuery}
+                    onFocus={() => setDropdownOpen(true)}
+                    onChange={(e) => {
+                      setSearchProdukQuery(e.target.value);
+                      setSelectedProdukId('');
+                      setDropdownOpen(true);
+                    }}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-xl pl-10 pr-16 py-2.5 text-sm text-slate-900 focus:bg-white focus:border-amber-500 focus:outline-none"
+                  />
+
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {(searchProdukQuery || selectedProdukId) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchProdukQuery('');
+                          setSelectedProdukId('');
+                          setDropdownOpen(true);
+                        }}
+                        className="p-1 text-slate-400 hover:text-slate-700"
+                        title="Reset pilihan"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDropdownOpen((prev) => !prev)}
+                      className="p-1 text-slate-400 hover:text-slate-700"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Badge produk terpilih */}
+                {selectedProdukObj && !dropdownOpen && (
+                  <div className="mt-1.5 px-3 py-1.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center justify-between">
+                    <span>
+                      Dipilih: <b>{selectedProdukObj.nama_barang}</b> (
+                      {formatRp(selectedProdukObj.harga_jual)})
+                    </span>
+                    <span className="font-semibold">Stok: {selectedProdukObj.stok}</span>
+                  </div>
+                )}
+
+                {/* Daftar hasil pencarian dropdown */}
+                {dropdownOpen && (
+                  <div className="mt-1.5 max-h-48 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100 z-20">
+                    {filteredProdukDropdown.length === 0 ? (
+                      <div className="px-3.5 py-4 text-xs text-slate-400 text-center">
+                        Produk &ldquo;{searchProdukQuery}&rdquo; tidak ditemukan.
+                      </div>
+                    ) : (
+                      filteredProdukDropdown.map((item) => {
+                        const habis = item.stok <= 0;
+                        const isSelected = Number(selectedProdukId) === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            disabled={habis}
+                            onClick={() => {
+                              setSelectedProdukId(item.id);
+                              setSearchProdukQuery(item.nama_barang);
+                              setDropdownOpen(false);
+                            }}
+                            className={`w-full text-left px-3.5 py-2.5 text-xs flex items-center justify-between transition ${
+                              habis
+                                ? 'bg-slate-50 text-slate-400 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-amber-50 text-amber-900 font-semibold'
+                                : 'hover:bg-slate-50 text-slate-800'
+                            }`}
+                          >
+                            <div>
+                              <span
+                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold mr-1.5 ${
+                                  item.kategori.toLowerCase() === 'drink'
+                                    ? 'bg-sky-50 text-sky-700'
+                                    : 'bg-orange-50 text-orange-700'
+                                }`}
+                              >
+                                {item.kategori}
+                              </span>
+                              <span className="font-semibold">{item.nama_barang}</span>
+                            </div>
+                            <div className="text-right shrink-0 ml-2">
+                              <span className="font-bold text-amber-700">
+                                {formatRp(item.harga_jual)}
+                              </span>
+                              <span
+                                className={`block text-[10px] ${
+                                  habis ? 'text-rose-600 font-bold' : 'text-slate-400'
+                                }`}
+                              >
+                                {habis ? 'Habis' : `Stok: ${item.stok}`}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
